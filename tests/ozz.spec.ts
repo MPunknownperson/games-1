@@ -110,8 +110,9 @@ test('a planted foot stays near its world-space contact while the body moves', a
   await initializeOzz();
   const rig = buildRig({ coat: '#52604a', trim: '#b8a171', skin: '#c99470', pants: '#38342f', hair: '#30251f' });
   try {
-    const context = { phase: 0.8, actionT: 0, speed: 2, grounded: true, groundHeight: () => 0 };
+    const context = { phase: 2.3, actionT: 0, speed: 2, grounded: true, groundHeight: () => 0 };
     for (let i = 0; i < 25; i++) animateRig(rig, 'walk', 1, 0.05, context);
+    assert.ok(rig.feet[0].planted, 'the backward-travelling half of the stride must be in stance');
     rig.root.updateWorldMatrix(true, false);
     const before = new THREE.Vector3().fromArray(rig.ozz!.matrices, 13 * 16 + 12).applyMatrix4(rig.root.matrixWorld);
     for (let i = 0; i < 10; i++) { rig.root.position.z += 0.015; animateRig(rig, 'walk', 1, 0.05, context); }

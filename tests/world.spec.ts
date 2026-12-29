@@ -756,6 +756,7 @@ test('foes call allies when they spot the guardian', () => {
   const foes = w.actors.filter((a) => a.kind === 'foe');
   foes[1].x = foes[0].x + 3; foes[1].z = foes[0].z;
   w.player.x = foes[0].x - 4; w.player.z = foes[0].z;
+  foes[0].facing = -Math.PI / 2;
   w.update(0.05);
   assert.equal(foes[0].intent, 'chase');
   assert.ok(foes[1].intent === 'search' || foes[1].intent === 'chase');
@@ -977,6 +978,8 @@ test('a squad flanker takes a lateral route instead of piling onto its target', 
   w.player.x = 25; w.player.z = 25;
   stalker.x = 25; stalker.z = 32; stalker.intent = 'chase'; stalker.targetId = PLAYER_ID;
   brute.x = 26; brute.z = 32; brute.intent = 'chase'; brute.targetId = PLAYER_ID;
+  stalker.facing = brute.facing = Math.PI;
+  for (const actor of w.actors) if (actor.solid && Math.hypot(actor.x - 25, actor.z - 28) < 8) actor.solid = false;
   w.update(0.05);
   assert.equal(stalker.tactic?.action, 'flank');
   assert.ok(stalker.tactic?.point && Math.abs(stalker.tactic.point.x - w.player.x) > 1, 'the route has no lateral offset');

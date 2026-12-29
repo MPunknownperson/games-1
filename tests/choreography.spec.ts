@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attackTiming, initializeChoreography, sampleAttack, sampleCinematic, sampleRecoil } from '../src/world/choreography';
+import projectState from '../src/world/choreography.json';
+
+test('every exported sheet includes the static override metadata required by Studio', () => {
+  for (const [name, sheet] of Object.entries(projectState.sheetsById)) {
+    assert.equal(typeof sheet.staticOverrides?.byObject, 'object', `${name} cannot be hydrated by the editor`);
+  }
+});
 
 test('exported Theatre state drives combat timing, effects, and cinematic movement', async () => {
   assert.equal(await initializeChoreography(), true);

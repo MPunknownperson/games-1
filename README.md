@@ -46,9 +46,33 @@ Character poses blend by actual movement speed, wrap joint angles without snappi
 
 ## Skeletal Animation
 
-The named `@needle-tools/ozz-animation` package is not published on npm. Instead, `src/world/ozz/ozz-runtime.js` contains a custom WebAssembly build of upstream MIT-licensed ozz-animation 0.17.0. The bridge in `src/world/ozz/ozz_bridge.cc` runs `BlendingJob`, `LocalToModelJob` and `IKTwoBoneJob`; the resulting model matrices are combined with inverse bind matrices and consumed by the existing Three.js GPU-skinned mesh. The current source poses are procedural, not imported `.ozz` animation clips.
+The named `@needle-tools/ozz-animation` package is not published on npm. Instead, `src/world/ozz/ozz-runtime.js` contains a custom WebAssembly build of upstream MIT-licensed ozz-animation 0.17.0. The bridge exposes `BlendingJob`, `LocalToModelJob` and `IKTwoBoneJob`. Native blending supplies the base pose; foot contact, target IK, and spring motion then update the Three.js bone hierarchy. GPU skinning, attachments, and native diagnostic matrices all use that final pose rather than competing matrix sources. The source poses are procedural, not imported `.ozz` animation clips.
 
-Running or walking is the base layer while a swing, block pose, wind-up or strike can be masked onto the upper body. Breathing and Theatre-keyframed hit recoil are additive. Grounded feet keep world-space stance anchors, use two-bone IK for hip and knee correction, and align ankles to sampled support normals; foot anchors release during jumps and other airborne actions. The runtime accepts a ground-height callback and is tested against synthetic steps and slopes. The current playable meadow and interiors have flat collision floors, so the game does not yet contain real sloped or stair collision surfaces to validate in play. If WebAssembly fails, the rig falls back to JavaScript quaternion blending without native foot IK.
+Running or walking is the base layer while a swing, block pose, wind-up or strike can be masked onto the upper body. Breathing and Theatre-keyframed hit recoil are additive. `src/world/locomotion.ts` measures actual resolved displacement on the simulation clock: pushing into a wall no longer advances the stride. Step length follows speed and rig scale; backward and lateral movement adjust the lower body without rotating the entire torso. The renderer uses the simulation's already rate-limited facing instead of smoothing it a second time.
+
+`src/world/walkCycle.json` defines the hand-authored contact, toe-off, passing, and swing poses. Its curves are also present in Theatre's **Locomotion / Gait** object. Contact releases immediately at toe-off, rather than fading a world-space foot constraint into the swing phase. An analytic two-bone solve keeps knee bend direction and leg lengths stable. Pelvis height leaves room for the stride; the swing foot clears the ground, and heel/toe pitch follows the authored curve. Walking speed is separate from sprint speed. Airborne motion and teleports release contacts. Steps and slopes are covered by synthetic regression tests; the playable meadow still has flat collision floors.
+
+### AI-Driven Targeting
+
+`src/world/animationIntent.ts` resolves dialogue, committed combat targets, utility goals, tactical orders, and recent spell targets from the authoritative simulation. Invalid, dead, expired, occluded, and cross-space targets are rejected. Searching foes use the last known location rather than tracking hidden actors. Targets contain real world-space height, not a yaw-only hint.
+
+`src/world/rigTargeting.ts` distributes a damped, bounded look-at correction across spine, chest, neck, and head. Relaxed hands carry blades downward and staffs upright instead of pointing every weapon horizontally while walking. Weapon aiming uses FABRIK with an elbow pole, bounded CCD refinement, and wrist alignment to that actual grip/tip axis. Spell visuals start at the socket and end at the simulation's recorded target height, with correct world/local conversion. Aim does not stretch an arm to reach an unreachable target. Combat damage remains simulation-authoritative; this change does not introduce headshot multipliers or mesh-based damage hitboxes.
+
+The solvers in `src/world/ik.ts` implement FABRIK and CCD directly against the project's current Three.js bone axes. The legacy `three-ik` package advertises FABRIK, not CCD, and documents axis-alignment limitations; it is not added as an incompatible parallel skeleton system.
+
+### Secondary Motion
+
+`src/world/springBones.ts` uses bounded, local-angle Hooke springs integrated at 120 Hz. Pivot acceleration, velocity, and parent angular motion supply inertia; restoring forces and damping settle it. Unlike the previous world-tip reprojection, these springs never rewrite joint offsets or rotate the entire rig. Capes have three linked segments; exposed hair, weapon pendants, belt charms, and flexible role accessories have their own spring bones. Angular limits and backstops keep motion restrained. Pausing freezes the pose, and teleports or long gaps reset history.
+
+Hats and armor follow the head or torso instead of the character root. Bags attach at the hips. Gait correction, target IK, and secondary motion are always active; there are no procedural-animation switches.
+
+## Steering And Decisions
+
+`src/world/ai/steering.ts` binds real Yuka vehicles to the simulation. Pursuit predicts a visible target's motion. Offset Pursuit assigns stable melee and outer-ring positions; only six nearby agents are admitted to the inner attack group. Obstacle Avoidance and weighted Separation, Alignment, and Cohesion provide local steering. The existing Recast navigation supplies routes around blocked geometry. Yuka suggests velocities but never moves a second copy of the actor: world collision and Rapier remain authoritative. Destination-aware avoidance lets villagers still reach doors and workstations.
+
+`src/world/ai/combatBrain.ts` uses Yuka `StateMachine`, `Think`, `GoalEvaluator`, and `CompositeGoal`. Awareness states (`idle`, `search`, `combat`, `dead`) contain tactical states. Utility evaluators choose preconditioned plans; those plans execute ordered approach, attack, guard, backstep, and recovery subgoals. Brutes and explicitly marked bosses can choose a three-hit berserk combo below 48% health, guard and counter an incoming attack, or backstep when badly wounded and crowded. Plans are not restarted every tick, and losing sight interrupts combat planning. This is bounded goal arbitration and composite planning, not an unbounded general-purpose GOAP search.
+
+`src/world/ai/perception.ts` uses Yuka `Vision` and `MemorySystem`. A field-of-view cone, distance, stealth, time of day, and a collision-BVH occlusion ray determine sight. There is no close-range exemption for seeing through a wall. Losing sight immediately stops pursuit of live coordinates: agents investigate a copied last-known point, their confidence decays, and the record expires after nine seconds. Heard squad warnings carry a position snapshot, not continuous target tracking. Awareness and combat cooldown data survive normal world saves. The pause screen reports steering counts and active combat hierarchy without adding gameplay toggles.
 
 The generated runtime is self-contained. To rebuild it, install Emscripten and run `bash scripts/build-ozz-wasm.sh`; the script downloads and verifies the pinned upstream release and preserves its MIT license in `src/world/ozz/LICENSE.md`.
 
@@ -101,7 +125,11 @@ The default backend is the SIMD build when supported; `?physics=deterministic` s
 
 ## Choreography Editor
 
-`src/world/choreography.json` is a Theatre.js project state consumed by the game. Attack wind-up and recovery, swing effects, additive recoil, camera shake and the wave cinematic use its timeline values. Run the development server and open `?theatre=1` or select **Open timeline editor** in the diagnostics panel. Edit the sheets in Studio, export the project to JSON from Studio or the diagnostics panel, and replace `src/world/choreography.json` with the exported file. Studio stores in-progress edits locally and is excluded from the production build. `@theatre/studio` is an AGPL-3.0-only development dependency.
+`src/world/choreography.json` is the Theatre.js project consumed by the game. Its sheets include editable gait curves, attacks, recoil, camera shake, and cinematic motion. Open **Pause > Open timeline editor**, or append `?theatre=1`, to load Studio on demand in either development or the built site. Edits update the actual sampled pose curves in real time. Use **Export choreography JSON** in the pause screen or Studio's export command, then replace the source JSON with that export to ship the changes. Local authoring edits are stored in the browser. Editor text fields and pointer gestures do not trigger gameplay controls.
+
+Each attack has an **Events / event** string track. Place a named event on a keyframe: `swing`, `impact`, and `recovery` have default bindings, and `world.animationEvents.on('custom-name', callback)` registers custom bindings and returns an unsubscribe function. `src/world/choreography.ts` reads the actual Theatre keyframe positions, including live edits. The simulation traverses crossed markers per actor/action, including long frames; rendering and editor scrubbing cannot accidentally replay damage. The `impact` marker drives the shared melee resolver rather than a separate wind-up timer. Names are data, never evaluated code. JSON export includes both pose curves and event markers.
+
+The authoring-enabled single-file build includes Studio. Because its module is evaluated eagerly when inlined, normal production play initializes it hidden, without persistent authoring storage; only `?theatre=1` shows the editor and retains local edits. `@theatre/studio` is AGPL-3.0-only; review its license obligations before distributing this build. The runtime also uses `@theatre/core` and the MIT-licensed Yuka library.
 
 ## Spatial Queries And Navigation
 
@@ -139,6 +167,10 @@ npx esbuild tests/choreography.spec.ts --bundle --platform=node --format=esm --o
 node /tmp/preserve-choreography-test.mjs
 npx esbuild tests/ozz.spec.ts --bundle --platform=node --format=esm --outfile=/tmp/preserve-ozz-test.mjs
 node /tmp/preserve-ozz-test.mjs
+npx esbuild tests/procedural-animation.spec.ts --bundle --platform=node --format=esm --outfile=/tmp/preserve-procedural-test.mjs
+node /tmp/preserve-procedural-test.mjs
+npx esbuild tests/ai-motion.spec.ts --bundle --platform=node --format=esm --outfile=/tmp/preserve-ai-motion.mjs
+node /tmp/preserve-ai-motion.mjs
 ```
 
-With the development server running on port 5173 and Playwright Chromium installed, `node tests/browser-smoke.cjs` exercises gameplay, `node tests/render-regression.cjs` checks full-detail models during rotation and cell transitions, `node tests/navigation-browser.cjs` checks live crowd and obstacle changes, `node tests/physics-theatre-browser.cjs` checks Rapier combat and Studio export, `node tests/ozz-browser.cjs` checks live layered skinning, and `node tests/texture-flicker.cjs` checks texture loading, fallbacks, resize flicker, menus, dialogue and context restoration.
+With the development server running on port 5173 and Playwright Chromium installed, `node tests/browser-smoke.cjs` exercises gameplay, `node tests/render-regression.cjs` checks full-detail models, `node tests/navigation-browser.cjs` checks navigation, `node tests/physics-theatre-browser.cjs` checks Rapier and Studio export, and `node tests/ozz-browser.cjs` checks layered skinning. `node tests/procedural-animation-browser.cjs` checks AI binding and weapon sockets. `node tests/ai-motion-browser.cjs` captures contact/toe-off/swing frames and verifies live curve edits, custom events, JSON export, and the absence of animation switches. The AI/motion unit suite additionally simulates 24 simultaneous pursuers, wall occlusion, forgetting, and hierarchical boss plans.

@@ -149,6 +149,8 @@ let browser;
     await page.evaluate(() => { window.__world.uGridsToLoad = 5; });
   }
   await page.keyboard.press('Escape');
+  await page.locator('.animation-status', { hasText: 'always active' }).waitFor();
+  if (await page.getByRole('button', { name: /Look-at IK:|Weapon IK:|Secondary motion:/ }).count()) throw new Error('Procedural layers must not have dedicated toggles');
   const streamState = await page.locator('.system .stats').innerText();
   if (!streamState.includes('36 buffered') || !streamState.includes('background stream')
     || !streamState.includes('precombined') || !streamState.includes('terrain draws') || !streamState.includes('Recast navigation') || !streamState.includes('ozz ready')) {

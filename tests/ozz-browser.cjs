@@ -17,12 +17,18 @@ const { chromium } = require('@playwright/test');
       const w = window.__world, r = window.__renderer, player = w.player;
       player.vx = 4; player.vz = 0; player.y = 0; player.vy = 0;
       player.action = 'attack1'; player.actionT = 0.24; player.actionDur = 0.48;
-      for (let i = 0; i < 20; i++) r.render(0.03);
       const rig = r.visuals.get(player.id).rig;
+      let footContact = false;
+      // Locomotion now follows resolved positions on the simulation clock, not a velocity hint.
+      for (let i = 0; i < 24; i++) {
+        player.x += player.vx * 0.03; w.elapsed += 0.03; r.render(0.03);
+        footContact ||= rig.feet.some((foot) => foot.planted && foot.weight > 0.5);
+      }
       const mixed = { upperWeight: rig.upperWeight, active: rig.ozzMatricesActive,
         matricesFinite: [...rig.skeleton.boneMatrices].every(Number.isFinite),
-        footContact: rig.feet.some((foot) => foot.planted && foot.weight > 0.5) };
+        footContact };
       player.y = 1; player.vy = 2;
+      w.elapsed += 0.03;
       r.render(0.03);
       const airborne = rig.feet.every((foot) => foot.weight === 0 && !foot.planted);
       return { info: r.info(), mixed, airborne };
