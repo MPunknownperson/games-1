@@ -16,7 +16,12 @@ import { WorldSpatialIndex } from './spatialIndex';
 import type { Frustum } from 'three';
 import type { WorldNavigation } from './navigation';
 import type { GamePhysics, PhysicsBackend, PhysicsSnapshot } from './physics';
-import { attackTiming } from './choreography';
+import { attackEventsBetween, attackTiming } from './choreography';
+import { AnimationEventHub } from './animationEvents';
+import { actorTargetPoint, resolveAnimationIntent } from './animationIntent';
+import { PerceptionSystem, type Awareness } from './ai/perception';
+import { CrowdSteering } from './ai/steering';
+import { CombatBrain } from './ai/combatBrain';
 
 export type Faction = 'citadel' | 'wild' | 'neutral';
 export type ActorKind =
@@ -79,6 +84,13 @@ export interface Actor extends Point {
   foeKind?: FoeKind; intent?: 'forage' | 'return' | 'raid' | 'chase' | 'search' | 'flee' | 'guard'; targetId?: string; lastKnown?: Point; lostFor?: number;
   carriedWood?: number; carriedStone?: number; attackCooldown?: number; workCooldown?: number; weaponLevel?: number;
   action?: ActionKind; actionT?: number; actionDur?: number; actionHit?: boolean; gatherTarget?: string; combo?: number;
+  actionTargetId?: string;
+  actionSerial?: number;
+  actionEventTime?: number;
+  awareness?: Awareness;
+  aiState?: { mode: string; plan: string; step: string };
+  boss?: boolean;
+  brainCooldowns?: { combo: number; guard: number; backstep: number };
   // Vivid AI: temperament, capabilities, routine and the goal currently being pursued.
   persona?: Persona; attrs?: Attrs; skills?: Skills; routine?: Routine; utility?: Goal;
   desires?: Desires; packages?: AiPackage[]; activePackage?: string;
@@ -94,7 +106,7 @@ export interface Actor extends Point {
   houseId?: string; residents?: string[]; doorLocked?: boolean; homeDefenseUntil?: number; earnTimer?: number; workProgress?: number;
   locked?: number; loot?: ItemType[]; acc?: number; far?: boolean;
   structure?: StructureKind; currentRune?: number; targetRune?: number; stockWood?: number; stockStone?: number;
-  shotAt?: number; shotX?: number; shotZ?: number; struckAt?: number;
+  shotAt?: number; shotX?: number; shotY?: number; shotZ?: number; shotTargetId?: string; struckAt?: number;
 }
 
 export const BUILDINGS: Record<StructureKind, { name: string; description: string; wood: number; stone: number; gold: number; radius: number }> = {
@@ -249,6 +261,7 @@ export class SandboxWorld {
   placing: StructureKind | null = null;
   dialogue: { npcId: string; line: string; options: StoryOption[]; shop: boolean } | null = null;
   cameraEvents: { target: Point; duration: number }[] = [];
+  readonly animationEvents = new AnimationEventHub();
   private subtitle: { speaker?: string; text: string; until: number } | null = null;
   private notice = { text: '', until: 0 };
   private staminaDelay = 0;
@@ -266,6 +279,12 @@ export class SandboxWorld {
   private solidGrid = new Grid(4);
   private itemGrid = new Grid(2);
   private spatial = new WorldSpatialIndex();
+  private steering = new CrowdSteering();
+  private perception = new PerceptionSystem((observer, target) => this.spatial.clearLine(spaceOf(observer), observer, {
+    ...observer, x: target.x, z: target.z, id: target.id ?? '__sight-point', y: target.y ?? observer.y,
+    height: target.height ?? observer.height,
+  }));
+  private combatBrains = new CombatBrain();
   private navigation?: WorldNavigation;
   private navigationPromise?: Promise<boolean>;
   private navigationGeneration = 0;
@@ -294,6 +313,15 @@ export class SandboxWorld {
     this.quests.light = { stage: 'meet', status: 'active', log: [QUESTS.light.stages.meet.journal(this, 'light')] };
     if (saved && saved.version === SAVE_VERSION && (Array.isArray(saved.actors) || !!saved.changeForms)) this.restore(saved);
     this.reindex();
+    this.animationEvents.on('impact', (event) => {
+      const actor = this.byId(event.actorId);
+      if (!actor || actor.actionHit) return;
+      actor.actionHit = true;
+      if (actor.kind === 'player') this.playerStrike(actor.action === 'attack3' ? 3 : actor.action === 'attack2' ? 2 : 1);
+      else if (actor.kind === 'foe') this.foeStrike(actor);
+      else if (actor.kind === 'villager') this.npcStrike(actor);
+    });
+    this.animationEvents.on('swing', (event) => { const actor = this.byId(event.actorId); if (actor) this.noise(actor, 5); });
   }
 
   get currentSpace() { return spaceOf(this.player); }
@@ -303,6 +331,15 @@ export class SandboxWorld {
     return this.spatial.visible(this.currentSpace, frustum);
   }
   get bvhInstances() { return this.spatial.instanceCount; }
+  canObserve(observer: Actor, target: Point & Partial<Actor>, range = 17) {
+    return this.perception.canSee(observer, target, range, this.hour());
+  }
+  get aiInfo() {
+    const minds = this.actors.filter((a) => a.alive && a.kind === 'foe');
+    return { ...this.steering.info, visible: minds.filter((a) => a.awareness?.visible).length,
+      searching: minds.filter((a) => a.aiState?.mode === 'search').length,
+      boss: minds.find((a) => (a.boss || a.foeKind === 'brute') && a.aiState?.mode === 'combat')?.aiState };
+  }
   characterGroundHeight(x: number, z: number, space = this.currentSpace): number | null {
     const limit = space === EXTERIOR_SPACE ? WORLD_LIMIT : 7;
     return Math.abs(x) <= limit && Math.abs(z) <= limit ? 0 : null;
@@ -385,6 +422,35 @@ export class SandboxWorld {
   }
   get player() { return this.byId(PLAYER_ID)!; }
   get citadel() { return this.byId(CITADEL_ID)!; }
+  animationIntent(actor: Actor) {
+    if (actor.awareness && !actor.awareness.visible && (actor.kind === 'foe' || actor.activity === 'Searching')) {
+      return { source: 'investigate' as const, aimWeight: 0,
+        gazeTarget: { ...actor.awareness.lastKnown, y: actor.awareness.lastKnown.y + 1.4 } };
+    }
+    return resolveAnimationIntent(actor, {
+      now: this.elapsed,
+      byId: (id) => this.byId(id),
+      playerTargetId: actor.kind === 'player' && this.targetUntil > this.elapsed ? this.targetId : undefined,
+      dialogueTargetId: actor.kind === 'player' ? this.dialogue?.npcId
+        : this.dialogue?.npcId === actor.id ? PLAYER_ID : undefined,
+      visible: (from, to) => this.canObserve(from, to, 24),
+    });
+  }
+
+  private playerAimTarget() {
+    const p = this.player;
+    this.spatial.sync(this.actors, spaceOf(p));
+    let target: Actor | undefined, best = Infinity;
+    for (const actor of this.actors) {
+      if (!actor.alive || actor.hp <= 0 || !this.isHostile(p, actor)) continue;
+      const d = distance(p, actor), angle = Math.abs(angleDelta(p.facing, angleTo(p, actor)));
+      if (d > 3.6 + actor.radius || angle > 1.1 || !this.spatial.clearLine(spaceOf(p), p, actor)) continue;
+      const score = d + angle * 2;
+      if (score < best) { target = actor; best = score; }
+    }
+    return target;
+  }
+
   get tavern() { return this.actors.find((a) => a.kind === 'tavern' && a.alive); }
   get camp() {
     return this.actors.find((a) => a.kind === 'camp' && a.faction === 'wild' && a.alive) ?? this.actors.find((a) => a.kind === 'camp' && a.faction === 'wild')!;
@@ -1265,6 +1331,9 @@ export class SandboxWorld {
     }
 
     this.updatePlayer(dt);
+    this.steering.begin(this.actors);
+    const sightSpaces = new Set(this.chars.map(spaceOf));
+    for (const space of sightSpaces) this.spatial.sync(this.actors, space);
     const pp = this.player;
     for (const a of this.actors) {
       if (!a.alive) continue;
@@ -1310,7 +1379,10 @@ export class SandboxWorld {
     this.questTimer += dt;
     if (this.questTimer >= 0.5) { this.questTimer = 0; this.updateWorldHistory(); this.updateQuests(); this.updateVendettas(); }
     this.tacticTimer += dt;
-    if (this.tacticTimer >= 0.4) { this.tacticTimer = 0; this.coordinateThreats(); }
+    if (this.tacticTimer >= 0.4) {
+      this.tacticTimer = 0; this.coordinateThreats();
+      this.perception.prune(this.actors); this.combatBrains.prune(this.actors);
+    }
     this.confrontCooldown = Math.max(0, this.confrontCooldown - dt);
     if (this.subtitle && this.subtitle.until < this.elapsed) this.subtitle = null;
   }
@@ -1461,8 +1533,9 @@ export class SandboxWorld {
         const dx = b.x - a.x, dz = b.z - a.z;
         if (Math.abs(dx) > 2 || Math.abs(dz) > 2) continue;
         const d = Math.hypot(dx, dz), min = a.radius + b.radius;
-        if (d >= min || d < 1e-4 || a.hp <= 0 || b.hp <= 0) continue;
-        const push = (min - d) * 0.5, nx = dx / d, nz = dz / d;
+        if (d >= min || a.hp <= 0 || b.hp <= 0) continue;
+        const angle = (i * 2.39996 + j * 0.75488) % (Math.PI * 2);
+        const push = (min - d) * 0.5, nx = d < 1e-4 ? Math.sin(angle) : dx / d, nz = d < 1e-4 ? Math.cos(angle) : dz / d;
         a.x -= nx * push; a.z -= nz * push;
         b.x += nx * push; b.z += nz * push;
       }
@@ -1484,36 +1557,20 @@ export class SandboxWorld {
   private steer(a: Actor, target: Point, speed: number, dt: number, stop = 0.4) {
     const dx = target.x - a.x, dz = target.z - a.z;
     const d = Math.hypot(dx, dz);
-    let tx = 0, tz = 0;
     if (d > stop) {
       let guidance: Point | undefined;
-      if (this.navigation) {
+      const id = (target as Partial<Actor>).id;
+      const quarry = a.kind === 'foe' && a.awareness?.visible && id === a.awareness.targetId ? this.byId(id!) : undefined;
+      const direct = this.spatial.clearLine(spaceOf(a), a, { ...a, ...target, id: id ?? '__destination' });
+      if (this.navigation && !direct) {
         try { guidance = this.navigation.guide(a, target, speed * this.agilityScale(a)); }
         catch { this.disableNavigation(); }
       }
-      let sx = guidance?.x ?? dx, sz = guidance?.z ?? dz;
-      const targetId = a.kind === 'player' ? this.targetId
-        : a.utility?.targetId ?? a.talkingTo ?? a.quarryId ?? a.targetId
-          ?? (a.followingPlayer || (a.kind === 'foe' && (a.intent === 'chase' || a.intent === 'raid')) ? PLAYER_ID : undefined);
-      if (!guidance) for (const other of this.chars) {
-        if (other === a || !sameSpace(a, other) || !other.alive || other.hp <= 0 || other.id === targetId || other.activity === 'Sleeping') continue;
-        const ax = a.x - other.x, az = a.z - other.z;
-        const separation = Math.hypot(ax, az), clearance = a.radius + other.radius + 0.55;
-        if (separation > 1e-4 && separation < clearance) {
-          const strength = (clearance - separation) / clearance * 1.6;
-          sx += ax / separation * strength;
-          sz += az / separation * strength;
-        }
-      }
-      const ang = Math.atan2(sx, sz) + (!guidance && (a.detourT ?? 0) > 0 ? a.detour ?? 0 : 0);
-      const s = Math.min(speed * this.agilityScale(a), (d - stop) * 3 + 0.4);
-      tx = Math.sin(ang) * s;
-      tz = Math.cos(ang) * s;
-      this.turnToward(a, ang, 7, dt);
-    } else this.navigation?.stop(a);
-    const k = 1 - Math.exp(-dt * 8);
-    a.vx += (tx - a.vx) * k;
-    a.vz += (tz - a.vz) * k;
+      const mode = quarry ? (this.steering.slot(a, quarry).index === 0 ? 'pursuit' : 'offset') : 'arrive';
+      const velocity = this.steering.guide(a, target, Math.min(speed * this.agilityScale(a), (d - stop) * 3 + 0.4), dt, mode, quarry, guidance);
+      a.vx = velocity.x; a.vz = velocity.z;
+      if (Math.hypot(a.vx, a.vz) > 0.12) this.turnToward(a, Math.atan2(a.vx, a.vz), 5.5, dt);
+    } else { this.stopMoving(a, dt); return d; }
     const bx = a.x, bz = a.z;
     this.moveCharacter(a, a.vx * dt, a.vz * dt);
     if (d > stop && Math.hypot(a.x - bx, a.z - bz) < speed * dt * 0.25) {
@@ -1533,7 +1590,23 @@ export class SandboxWorld {
   }
 
   private startAction(a: Actor, kind: ActionKind, dur: number) {
+    const committedTarget = a.action === 'windup' && kind === 'strike' ? a.actionTargetId : undefined;
     a.action = kind; a.actionT = 0; a.actionDur = dur; a.actionHit = false;
+    a.actionSerial = (a.actionSerial ?? 0) + 1; a.actionEventTime = -1e-5;
+    if (kind === 'windup' || kind === 'strike') a.actionTargetId = committedTarget ?? a.targetId;
+    else if (!kind.startsWith('attack')) a.actionTargetId = undefined;
+    else if (a.kind !== 'player') a.actionTargetId = a.targetId;
+  }
+
+  private dispatchActionEvents(actor: Actor) {
+    const clip = actor.action;
+    if (clip !== 'attack1' && clip !== 'attack2' && clip !== 'attack3') return;
+    const to = Math.min(actor.actionT ?? 0, actor.actionDur ?? attackTiming(clip).duration);
+    for (const event of attackEventsBetween(clip, actor.actionEventTime ?? -1e-5, to, actor.actionDur)) {
+      this.animationEvents.emit({ actorId: actor.id, actionId: actor.actionSerial ?? 0,
+        clip, name: event.name, keyframeId: event.id, time: event.time });
+    }
+    actor.actionEventTime = Math.max(actor.actionEventTime ?? 0, to);
   }
 
   private regenerateFocus(actor: Actor, dt: number) {
@@ -1583,7 +1656,7 @@ export class SandboxWorld {
       const mass = held ? ITEMS[held.itemType!].mass : 0;
       const sprint = this.input.sprint && len > 0.1 && this.stamina > 1 && mass < 3 && !p.sneaking;
       const speed = (attacking ? (sprint ? 4.4 : 1.2) : p.blocking ? (sprint ? 4 : 2.8)
-        : mass >= 3 ? 2.8 : held ? 3.8 : sprint ? 7.4 : 4.3) * this.agilityScale(p) * (p.sneaking ? 0.55 : 1);
+        : mass >= 3 ? 1.8 : held ? 2.3 : sprint ? 5.4 : 2.5) * this.agilityScale(p) * (p.sneaking ? 0.55 : 1);
       if (sprint) { this.stamina -= 15 * dt; this.staminaDelay = 0.7; }
       tx = ix * speed;
       tz = iz * speed;
@@ -1605,12 +1678,10 @@ export class SandboxWorld {
   }
 
   private resolvePlayerAction(p: Actor) {
+    if (p.action?.startsWith('attack')) { this.dispatchActionEvents(p); return; }
     if (p.actionHit) return;
     const t = p.actionT!;
-    if ((p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3') && t >= attackTiming(p.action).windup) {
-      p.actionHit = true; this.playerStrike(p.action === 'attack1' ? 1 : p.action === 'attack2' ? 2 : 3);
-    }
-    else if (p.action === 'gather' && t >= 0.75) { p.actionHit = true; this.completeGather(p); }
+    if (p.action === 'gather' && t >= 0.75) { p.actionHit = true; this.completeGather(p); }
   }
 
   private finishAction(p: Actor) {
@@ -1661,6 +1732,7 @@ export class SandboxWorld {
     p.blocking = false;
     this.stamina -= 12;
     this.staminaDelay = 0.8;
+    p.actionTargetId = this.playerAimTarget()?.id;
     this.startAction(p, 'attack1', attackTiming('attack1').duration);
   }
 
@@ -1716,9 +1788,15 @@ export class SandboxWorld {
     const attacker = source ? this.byId(source) : undefined;
     if (target.kind === 'player' && attacker?.kind === 'villager' && !this.canNpcDamagePlayer(attacker)) return;
     if (target.kind === 'player' && this.elapsed < this.invulnUntil) return;
-    const blocked = target.kind === 'player' && !!target.blocking && !!attacker && sameSpace(target, attacker)
+    const blocked = !!target.blocking && !!attacker && sameSpace(target, attacker)
       && Math.abs(angleDelta(target.facing, angleTo(target, attacker))) < 1.2;
-    if (blocked) { damage *= 0.45; this.stamina = Math.max(0, this.stamina - 8); this.staminaDelay = 0.7; }
+    if (blocked) {
+      damage *= target.kind === 'player' ? 0.45 : 0.3;
+      if (target.kind === 'player') { this.stamina = Math.max(0, this.stamina - 8); this.staminaDelay = 0.7; }
+    }
+    if (attacker && (target.kind === 'foe' || target.kind === 'villager') && !target.awareness?.visible) {
+      this.perception.remember(target, attacker.id, attacker, this.elapsed);
+    }
     damage *= 1 - Math.min(0.45, (target.armor ?? 0) + (target.skills?.guard ?? 0) * 0.002);
     if (source && (target.kind === 'player' || target.kind === 'villager' || target.kind === 'foe')) {
       this.trainSkill(target, 'guard', target.kind === 'player' ? 1.5 : 0.8);
@@ -1742,7 +1820,7 @@ export class SandboxWorld {
     }
     if (target.kind === 'villager') {
       if (target.hp > 0) {
-        this.startAction(target, 'hurt', 0.3);
+        if (!blocked) this.startAction(target, 'hurt', 0.3);
         if (target.memory) { target.memory.alarmUntil = this.elapsed + 30; target.memory.threatId = source; }
         if (attacker?.kind === 'player' || attacker?.kind === 'foe') target.retaliationUntil = this.elapsed + 12;
         if (source === PLAYER_ID && this.hostileUntil < this.elapsed) this.commitCrime('assault', 0, target);
@@ -1765,7 +1843,7 @@ export class SandboxWorld {
     }
     if (target.kind === 'foe') {
       if (target.action === 'windup') target.attackCooldown = 0.6;
-      this.startAction(target, 'hurt', 0.3);
+      if (!blocked) this.startAction(target, 'hurt', 0.3);
     }
     if (target.hp > 0) return;
     if (target.kind === 'citadel') { this.say('The Citadel light gutters and goes dark.'); return; }
@@ -1868,6 +1946,7 @@ export class SandboxWorld {
         if ((ally.x - signal.point.x) ** 2 + (ally.z - signal.point.z) ** 2 > 18 * 18) continue;
         if (ally.kind === 'foe' && ally.intent !== 'raid' && ally.intent !== 'chase' && ally.intent !== 'flee') {
           ally.intent = 'search'; ally.targetId = target.id; ally.lastKnown = { ...signal.point }; ally.lostFor = 0;
+          this.perception.remember(ally, target.id, signal.point, this.elapsed);
         } else if (ally.kind === 'villager' && target.kind === 'foe' && ally.memory) {
           ally.memory.threatId = target.id;
           ally.memory.alarmUntil = Math.max(ally.memory.alarmUntil, this.elapsed + 7);
@@ -1882,6 +1961,7 @@ export class SandboxWorld {
     f.lastKnown = { x: at.x, z: at.z };
     f.lostFor = 0;
     f.targetId = at.id;
+    if (!f.awareness?.visible) this.perception.remember(f, at.id, at, this.elapsed);
     this.signalThreat(f, at);
     // Foes call to each other: anyone in earshot comes to look.
     for (const ally of this.chars) {
@@ -1890,6 +1970,7 @@ export class SandboxWorld {
         ally.intent = 'search';
         ally.lastKnown = { x: at.x, z: at.z };
         ally.lostFor = 0;
+        this.perception.remember(ally, at.id, at, this.elapsed);
       }
     }
   }
@@ -2294,6 +2375,7 @@ export class SandboxWorld {
     n.workCooldown = Math.max(0, (n.workCooldown ?? 0) - dt);
     if (n.action) {
       n.actionT! += dt;
+      this.dispatchActionEvents(n);
       if (n.action === 'windup' && n.actionT! >= n.actionDur!) { this.startAction(n, 'strike', 0.32); this.npcStrike(n); }
       else if (n.actionT! >= n.actionDur!) n.action = undefined;
       if (n.action === 'hurt') { this.stopMoving(n, dt); return; }
@@ -2319,7 +2401,7 @@ export class SandboxWorld {
       return;
     }
     const dp = sameSpace(n, p) ? distance(n, p) : Infinity;
-    const seesPlayer = p.hp > 0 && sameSpace(n, p) && canSee(n, p, 5, this.hour(), p.skills?.stealth ?? 0, !!p.sneaking);
+    const seesPlayer = p.hp > 0 && sameSpace(n, p) && this.canObserve(n, p, 5);
     const avoiding = n.utility?.kind === 'warn' || n.utility?.kind === 'shelter' || n.utility?.kind === 'hide';
     n.lookAt = !asleep && seesPlayer && !avoiding ? PLAYER_ID : n.talkingTo;
     if (dp < 3.2 && seesPlayer && !asleep && this.elapsed - m.lastGreet > 50 && m.alarmUntil < this.elapsed && !n.talkingTo && n.profession !== 'Warden') {
@@ -2420,7 +2502,7 @@ export class SandboxWorld {
       const hostile = this.hostileUntil > this.elapsed;
       const directAttack = canRetaliate(n, this.player, this.elapsed);
       const pursuitRange = n.activity === 'Pursuing' || n.activity === 'Fighting' ? 22 : 14;
-      const seesPlayer = sameSpace(n, this.player) && canSee(n, this.player, pursuitRange, this.hour(), this.player.skills?.stealth ?? 0, !!this.player.sneaking);
+      const seesPlayer = sameSpace(n, this.player) && this.canObserve(n, this.player, pursuitRange);
       if ((this.bounty > 0 || hostile || directAttack) && seesPlayer && this.player.hp > 0) {
         n.activity = hostile || directAttack ? 'Fighting' : 'Pursuing';
         this.endConversation(n);
@@ -2764,6 +2846,13 @@ export class SandboxWorld {
         const t = g.targetId ? this.byId(g.targetId) : undefined;
         const style = brainFor(n)?.attack;
         if (!t || !t.alive || t.hp <= 0 || !this.canNpcFight(n, t) || !style) { n.utility = undefined; break; }
+        const awareness = this.perception.sense(n, t, this.elapsed, 18, this.hour());
+        if (!awareness?.visible) {
+          n.activity = 'Searching';
+          if (awareness) go(awareness.lastKnown, style.speed * 0.7, 0.7);
+          else n.utility = undefined;
+          break;
+        }
         const order = this.planCombatOrder(n, t);
         if (order.action === 'withdraw') { n.utility = { kind: 'flee', targetId: t.id, until: this.elapsed + 5, score: 2.5 }; break; }
         if (order.action === 'support' && order.allyId) { n.utility = { kind: 'heal', targetId: order.allyId, until: this.elapsed + 5, score: 2.4 }; break; }
@@ -2781,7 +2870,7 @@ export class SandboxWorld {
           if ((n.attackCooldown ?? 0) <= 0 && !n.action) {
             n.targetId = t.id;
             n.attackCooldown = style.cooldown;
-            this.startAction(n, 'windup', style.windup);
+            this.startAction(n, 'attack1', attackTiming('attack1').duration);
           }
         }
         break;
@@ -2789,6 +2878,13 @@ export class SandboxWorld {
       case 'castBolt': {
         const t = g.targetId ? this.byId(g.targetId) : undefined;
         if (!t || !t.alive || t.kind !== 'foe' || (n.focus ?? 0) < SPELLS.bolt.cost) { n.utility = undefined; break; }
+        const awareness = this.perception.sense(n, t, this.elapsed, 18, this.hour());
+        if (!awareness?.visible) {
+          n.activity = 'Searching';
+          if (awareness) go(awareness.lastKnown, 1.8, 0.7);
+          else n.utility = undefined;
+          break;
+        }
         const order = this.planCombatOrder(n, t);
         if (order.action === 'withdraw') { n.utility = { kind: 'flee', targetId: t.id, until: this.elapsed + 5, score: 2.5 }; break; }
         if (order.action === 'support' && order.allyId) { n.utility = { kind: 'heal', targetId: order.allyId, until: this.elapsed + 5, score: 2.4 }; break; }
@@ -2885,7 +2981,8 @@ export class SandboxWorld {
 
   /** A villager's blow, resolved when their wind-up completes. Uses the same melee rules as foes. */
   private npcStrike(n: Actor) {
-    const t = n.targetId ? this.byId(n.targetId) : undefined;
+    const id = n.actionTargetId ?? n.targetId;
+    const t = id ? this.byId(id) : undefined;
     const style = brainFor(n)?.attack;
     if (!t || !t.alive || !sameSpace(n, t) || !this.canNpcFight(n, t) || !style) return;
     if (distance(n, t) > 1.3 + WEAPONS[n.weapon ?? 'fists'].reach + t.radius + style.reach) return;
@@ -2942,7 +3039,9 @@ export class SandboxWorld {
     caster.focus! -= SPELLS.mending.cost;
     target.hp = Math.min(target.maxHp, target.hp + SPELLS.mending.power * (1 + (caster.skills?.magic ?? 0) / 100));
     caster.shotAt = this.elapsed; caster.shotX = target.x; caster.shotZ = target.z;
+    caster.shotY = actorTargetPoint(target).y; caster.shotTargetId = target.id;
     this.startAction(caster, 'strike', 0.35);
+    caster.actionTargetId = target.id;
     this.trainSkill(caster, 'magic', 6);
     return true;
   }
@@ -2960,10 +3059,14 @@ export class SandboxWorld {
       }
     }
     if (!t || !t.alive || !this.isHostile(caster, t) || distance(caster, t) > SPELLS.bolt.range) return false;
+    this.spatial.sync(this.actors, spaceOf(caster));
+    if (!this.spatial.clearLine(spaceOf(caster), caster, t)) return false;
     caster.focus! -= SPELLS.bolt.cost;
     caster.facing = angleTo(caster, t);
     caster.shotAt = this.elapsed; caster.shotX = t.x; caster.shotZ = t.z;
+    caster.shotY = actorTargetPoint(t).y; caster.shotTargetId = t.id;
     this.startAction(caster, 'strike', 0.3);
+    caster.actionTargetId = t.id;
     this.hurt(t, SPELLS.bolt.power * (1 + (caster.skills?.magic ?? 0) / 120), caster.id);
     if (t.kind === 'foe') this.alertFoe(t, caster);
     this.trainSkill(caster, 'magic', 5);
@@ -3013,110 +3116,88 @@ export class SandboxWorld {
 
   // ---------------------------------------------------------------- the wilds
   private updateFoe(f: Actor, dt: number) {
-    const def = FOES[f.foeKind!];
-    const behavior = FOE_BEHAVIORS[f.foeKind!];
+    const def = FOES[f.foeKind!], behavior = FOE_BEHAVIORS[f.foeKind!];
     f.attackCooldown = Math.max(0, (f.attackCooldown ?? 0) - dt);
     f.workCooldown = Math.max(0, (f.workCooldown ?? 0) - dt);
     if (f.foeKind === 'wisp') this.regenerateFocus(f, dt);
+    const committed = this.byId((f.action ? f.actionTargetId : undefined) ?? f.targetId ?? '');
+    const target = committed && ['player', 'villager'].includes(committed.kind) && committed.alive ? committed : this.player;
+    if (!f.awareness && f.lastKnown && (f.intent === 'chase' || f.intent === 'search')) {
+      this.perception.remember(f, target.id, f.lastKnown, this.elapsed - Math.min(9, f.lostFor ?? 0));
+    }
+    const awareness = this.perception.sense(f, target, this.elapsed, 17, this.hour());
+    if (awareness?.visible) {
+      const wasRaid = f.intent === 'raid';
+      if (f.intent !== 'chase' && !wasRaid) this.alertFoe(f, target);
+      if (wasRaid) f.intent = 'raid';
+      f.targetId = target.id; f.lastKnown = { x: awareness.lastKnown.x, z: awareness.lastKnown.z }; f.lostFor = 0;
+    }
+    const distanceToTarget = awareness?.visible ? distance(f, target) : Infinity;
+    const combatReach = def.reach + target.radius;
+    const command = this.combatBrains.update({ actor: f, target: awareness?.visible ? target : undefined,
+      awareness, now: this.elapsed, distance: distanceToTarget, reach: combatReach,
+      canEngage: !!awareness?.visible && this.steering.canEngage(f, target) });
+    f.blocking = !!command.block && !f.action;
     if (f.action) {
-      f.actionT! += dt;
+      f.actionT = (f.actionT ?? 0) + dt;
+      this.dispatchActionEvents(f);
       if (f.action === 'windup') {
-        const t = f.targetId ? this.byId(f.targetId) : undefined;
-        if (t) this.turnToward(f, angleTo(f, t), 3, dt);
-        if (f.actionT! >= f.actionDur!) { this.startAction(f, 'strike', 0.32); this.foeStrike(f); }
-      } else if (f.actionT! >= f.actionDur!) f.action = undefined;
+        const aim = awareness?.visible ? target : awareness?.lastKnown;
+        if (aim) this.turnToward(f, angleTo(f, aim), 3, dt);
+        if (f.actionT >= (f.actionDur ?? 0)) { this.startAction(f, 'strike', 0.32); this.foeStrike(f); }
+      } else if (f.actionT >= (f.actionDur ?? 0)) f.action = undefined;
       if (f.action) { this.stopMoving(f, dt); return; }
     }
-    if (f.foeKind === 'wisp' && f.workCooldown <= 0 && (f.focus ?? 0) >= SPELLS.mending.cost) {
-      const ally = this.chars.find((a) => a.kind === 'foe' && a !== f && a.alive && a.hp > 0 && a.hp < a.maxHp * 0.7 && distance(a, f) < 6);
+    if (f.foeKind === 'wisp' && f.workCooldown! <= 0 && (f.focus ?? 0) >= SPELLS.mending.cost) {
+      const ally = this.chars.find((a) => a !== f && a.kind === 'foe' && a.alive && a.hp < a.maxHp * 0.7
+        && sameSpace(a, f) && distance(a, f) < 6 && this.spatial.clearLine(spaceOf(f), f, a));
       if (ally && this.castMending(f)) { f.workCooldown = 3; return; }
     }
-    const p = this.player;
-    const playerHere = sameSpace(f, p);
-    const dp = playerHere ? distance(f, p) : Infinity;
-    const closeSighting = p.sneaking ? dp < 4.5 : dp < 8;
-    const sees = playerHere && p.hp > 0 && (closeSighting || canSee(f, p, p.sneaking ? 12 : 15, this.hour(), p.skills?.stealth ?? 0, !!p.sneaking));
-    if (!playerHere && f.intent === 'chase') { f.intent = 'search'; f.targetId = undefined; }
-    if (!playerHere && f.intent === 'flee') f.intent = 'return';
-    if (sees && f.intent !== 'chase' && f.intent !== 'flee') this.alertFoe(f, p);
-    if (sees) { f.lastKnown = { x: p.x, z: p.z }; f.lostFor = 0; }
-    if (f.intent === 'guard' && !sees) {
-      if (f.guardPost && distance(f, f.guardPost) > 1.5) this.steer(f, f.guardPost, def.speed, dt, 1);
-      else this.stopMoving(f, dt);
-      return;
-    }
-    if (f.hp < f.maxHp * 0.3 && def.courage < 0.5 && dp < 12) f.intent = 'flee';
-
-    if (f.intent === 'flee') {
-      const away = f.tactic?.action === 'withdraw' && f.tactic.point ? f.tactic.point : { x: f.x + (f.x - p.x), z: f.z + (f.z - p.z) };
-      this.steer(f, away, def.speed * 1.1, dt);
-      if (dp > 20) f.intent = 'return';
-      return;
-    }
-    if (f.intent === 'chase' || f.intent === 'raid') {
-      if (f.intent === 'chase' && !sees && !f.vendettaFor) {
-        f.lostFor = (f.lostFor ?? 0) + dt;
-        if ((f.lostFor ?? 0) > 3) { f.intent = 'search'; return; }
-      }
-      let target: Actor = p;
-      const quarry = f.targetId ? this.byId(f.targetId) : undefined;
-      if (quarry && quarry.alive && sameSpace(quarry, f) && quarry.kind === 'villager' && distance(quarry, f) < 9) target = quarry;
-      if (f.foeKind === 'brute' && f.intent === 'raid') {
-        target = this.actors.find((a) => a.alive && sameSpace(a, f) && a.faction === 'citadel'
-          && (a.kind === 'tower' || a.kind === 'barricade' || a.kind === 'camp') && distance(a, f) < 14) ?? this.citadel;
-        if (sees && dp < 2.8) target = p;
-      } else if (f.intent === 'raid' && (!sees || dp > 6)) {
-        target = this.actors.find((a) => a.alive && sameSpace(a, f) && a.faction === 'citadel' && (a.kind === 'tower' || a.kind === 'barricade' || a.kind === 'camp') && distance(a, f) < 6) ?? this.citadel;
-      }
-      if (target === p && (!playerHere || p.hp <= 0)) { f.intent = f.intent === 'raid' ? 'raid' : 'return'; return; }
-      const reach = def.reach + target.radius;
-      const d = distance(f, target);
-      const order = this.planCombatOrder(f, target);
-      if (order.action === 'withdraw' && order.point) {
-        f.intent = 'flee';
-        this.steer(f, order.point, def.speed * 1.1, dt);
-        return;
-      }
-      if (order.action === 'hold' && f.guardPost) { f.intent = 'guard'; this.steer(f, f.guardPost, def.speed, dt, 1); return; }
-      if (order.action === 'support' && order.allyId) {
-        const ally = this.byId(order.allyId);
-        if (ally?.alive) {
-          if (distance(f, ally) > 6) this.steer(f, ally, def.speed, dt, 5);
-          else if (f.workCooldown <= 0 && this.castMending(f)) f.workCooldown = 3;
-          else this.stopMoving(f, dt);
-          return;
-        }
-      }
-      if (order.action === 'flank' && order.point && d > reach + 0.4 && distance(f, order.point) > 0.8) {
-        this.steer(f, order.point, def.speed * 1.12, dt, 0.6);
-        return;
-      }
-      if (order.action === 'ranged' && f.foeKind === 'wisp') {
-        if (d < 4) this.steer(f, { x: f.x + (f.x - target.x) * 2, z: f.z + (f.z - target.z) * 2 }, def.speed, dt);
-        else if (d > 10) this.steer(f, target, def.speed, dt, 9);
+    if (awareness?.visible) {
+      this.planCombatOrder(f, target);
+      if (f.foeKind === 'wisp') {
+        const order = this.planCombatOrder(f, target);
+        if (order.action === 'support' && f.workCooldown! <= 0 && this.castMending(f)) { f.workCooldown = 3; return; }
+        if (distanceToTarget < 4) this.steer(f, { x: f.x + (f.x - target.x) * 2, z: f.z + (f.z - target.z) * 2 }, def.speed, dt);
+        else if (distanceToTarget > 10) this.steer(f, target, def.speed, dt, 8.5);
         else this.stopMoving(f, dt);
-        if (d < SPELLS.bolt.range && f.workCooldown <= 0 && this.castBolt(f, target)) f.workCooldown = 3.2;
+        if (f.workCooldown! <= 0 && this.castBolt(f, target)) f.workCooldown = 3.2;
         return;
       }
-      if (d <= reach) {
-        this.turnToward(f, angleTo(f, target), 6, dt);
-        this.stopMoving(f, dt);
-        if (f.attackCooldown <= 0) {
-          f.targetId = target.id;
-          f.attackCooldown = def.windup + 1.1;
-          this.startAction(f, 'windup', def.windup);
-        }
-      } else this.steer(f, target, def.speed, dt, reach * 0.9);
+      if (command.move === 'pursuit' || command.move === 'offset') this.steer(f, target, def.speed * (f.aiState?.plan === 'berserk' ? 1.15 : 1), dt, 0.15);
+      else if (command.move === 'backstep' && command.point) {
+        this.steer(f, command.point, def.speed * 0.9, dt, 0.1);
+        this.turnToward(f, angleTo(f, target), 9, dt);
+      } else { this.stopMoving(f, dt); this.turnToward(f, angleTo(f, target), 5, dt); }
+      if (command.attack && !f.action && f.attackCooldown! <= 0) {
+        f.targetId = target.id;
+        this.startAction(f, command.attack, attackTiming(command.attack).duration);
+        f.attackCooldown = attackTiming(command.attack).duration + 0.08;
+      }
       return;
     }
-    if (f.intent === 'search') {
-      const tgt = f.lastKnown ?? this.camp;
-      const d = this.steer(f, tgt, def.speed * 0.8, dt, 1);
-      f.lostFor = (f.lostFor ?? 0) + dt;
-      if (d < 1.2 || (f.lostFor ?? 0) > 9) f.intent = f.guardPost ? 'guard' : 'return';
+    f.blocking = false;
+    if (awareness) {
+      f.intent = 'search'; f.lastKnown = { x: awareness.lastKnown.x, z: awareness.lastKnown.z };
+      f.lostFor = this.elapsed - awareness.lastSeenAt;
+      if (command.point) this.steer(f, command.point, def.speed * 0.75, dt, 0.35);
+      else this.stopMoving(f, dt);
+      if (distance(f, awareness.lastKnown) < 1.7) f.facing += dt * 0.65;
       return;
     }
-    if (f.guardPost && f.intent === 'return') {
+    if (f.intent === 'chase' || f.intent === 'search' || f.intent === 'flee') {
+      f.intent = f.guardPost ? 'guard' : 'return'; f.targetId = undefined; f.actionTargetId = undefined; f.lastKnown = undefined; f.lostFor = 0;
+    }
+    if (f.intent === 'raid') {
+      const mission = committed && !['player', 'villager', 'foe'].includes(committed.kind) && committed.alive ? committed : this.citadel;
+      const missionReach = def.reach + mission.radius;
+      if (sameSpace(f, mission) && distance(f, mission) <= missionReach) {
+        this.stopMoving(f, dt); this.turnToward(f, angleTo(f, mission), 5, dt);
+        if (f.attackCooldown! <= 0) { f.targetId = mission.id; this.startAction(f, 'windup', def.windup); f.attackCooldown = def.windup + 1.1; }
+      } else this.steer(f, mission, def.speed, dt, missionReach * 0.9);
+      return;
+    }
+    if (f.guardPost && (f.intent === 'guard' || f.intent === 'return')) {
       const d = this.steer(f, f.guardPost, def.speed, dt, 1);
       if (d < 1.4) f.intent = 'guard';
       return;
@@ -3179,7 +3260,8 @@ export class SandboxWorld {
 
   private foeStrike(f: Actor) {
     const def = FOES[f.foeKind!];
-    const t = f.targetId ? this.byId(f.targetId) : undefined;
+    const id = f.actionTargetId ?? f.targetId;
+    const t = id ? this.byId(id) : undefined;
     if (!t || !t.alive || !sameSpace(f, t)) return;
     if (distance(f, t) > def.reach + t.radius + 0.5) return;
     if (!this.sensorCandidates(f, def.reach + 0.5, [t]).length) return;

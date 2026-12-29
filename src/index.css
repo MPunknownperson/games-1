@@ -24,6 +24,7 @@ kbd { font-family: var(--sans); }
 .world-fallback { position: absolute; inset: 0; background: #151a16 center / cover; pointer-events: none; opacity: 1; transition: opacity 0.65s ease; }
 .world-fallback.is-hidden { opacity: 0; }
 .world-fallback.recovering { opacity: 1; transition: none; }
+.animation-status, .ai-status { max-width: 540px; margin: 16px 0; font: 13px/1.6 var(--sans); color: var(--ink-soft); }
 .graphics-recovery { position: absolute; right: 28px; bottom: 28px; margin: 0; font: 16px var(--serif); color: var(--ink); text-shadow: var(--shadow); }
 .mode-play .view { cursor: none; }
 .fatal { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: #151a16; font-family: var(--serif); }

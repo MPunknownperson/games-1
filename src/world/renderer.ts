@@ -2,7 +2,7 @@
 // full-detail instancing, and characters use skeletal rigs.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { animateRig, buildRig, disposeRig, lambert, type AnimState, type Rig, type RigStyle } from './rig';
+import { animateRig, bindRigAccessory, buildRig, disposeRig, lambert, type AnimState, type Rig, type RigStyle } from './rig';
 import { BUILDINGS, PLAYER_ID, type Actor, type ActionKind, type Point, type SandboxWorld, type StructureKind } from './simulation';
 import { ITEMS, type ItemType } from './items';
 import { EXTERIOR_SPACE, WORLD_UNITS_PER_CELL, cellKey, spaceOf } from './cells';
@@ -16,6 +16,7 @@ import { prepareMeshBVH } from './meshAcceleration';
 import type { PhysicsBackend, RagdollPartName } from './physics';
 import { attackTiming, choreographyStatus, initializeChoreography, sampleAttack, sampleCinematic } from './choreography';
 import { initializeOzz, ozzStatus } from './ozz/runtime';
+import { LocomotionTracker } from './locomotion';
 
 export type CameraMode = 'title' | 'intro' | 'play';
 
@@ -99,6 +100,7 @@ interface Visual {
   isStatic: boolean; phase: number; yaw: number; glyphs?: THREE.Object3D[]; glow?: THREE.Object3D;
   shot?: THREE.Line; stump?: THREE.Object3D; main?: THREE.Object3D; weaponLevel?: number; body?: THREE.Object3D; shook?: boolean;
   slash?: THREE.Mesh;
+  motion?: LocomotionTracker; animationTime?: number; resetRig?: boolean;
   poolKey?: string; poolIndex?: number; poolAlive?: boolean;
 }
 
@@ -847,7 +849,7 @@ export class WorldRenderer {
         case 'Apprentice': s.add('box', '#dfd1ad', 0.3, 0.88, 0.19, 0.28, 0.34, 0.07).add('box', '#947856', 0.3, 1.04, 0.24, 0.25, 0.04, 0.03); break;
         case 'Smith': s.add('box', '#53483c', 0, 1.04, 0.27, 0.58, 0.82, 0.09).add('box', '#866d50', 0, 0.7, 0.32, 0.66, 0.12, 0.07); break;
         case 'Gardener': s.add('box', '#867553', 0.36, 0.87, -0.1, 0.38, 0.37, 0.27).add('cone4', '#5f8b4b', 0.36, 1.17, -0.1, 0.24, 0.38, 0.24); break;
-        case 'Baker': s.add('box', '#ded5bb', 0, 1.03, 0.27, 0.6, 0.8, 0.05).add('cyl', '#ded5bb', 0, 2.07, 0, 0.34, 0.25, 0.34); break;
+        case 'Baker': s.add('box', '#ded5bb', 0, 1.03, 0.27, 0.6, 0.8, 0.05); break;
         case 'Scout': s.add('box', '#5d5037', 0.3, 1.02, -0.27, 0.26, 0.85, 0.18).add('box', '#ba9a5d', 0.3, 1.32, -0.39, 0.12, 0.42, 0.08); break;
         default: s.add('box', '#8b7859', 0, 1, -0.22, 0.42, 0.55, 0.08);
       }
@@ -862,8 +864,16 @@ export class WorldRenderer {
     if (humanoid) {
       const style = this.rigStyle(a);
       v.rig = buildRig(style);
+      v.motion = new LocomotionTracker();
       const accessory = this.roleAccessory(a);
-      if (accessory) v.rig.root.add(accessory);
+      if (accessory) {
+        const flexible = ['Merchant', 'Herbalist', 'Gardener', 'Apprentice'].includes(a.profession ?? '');
+        bindRigAccessory(v.rig, accessory, a.profession === 'Farmer' ? 'head' : flexible || a.profession === 'Mason' ? 'hips' : 'chest', flexible);
+      }
+      if (a.profession === 'Baker') {
+        const hat = this.cached('role-baker-hat', () => new Shape().add('cyl', '#ded5bb', 0, 2.07, 0, 0.34, 0.25, 0.34).build());
+        bindRigAccessory(v.rig, new THREE.Mesh(hat, this.vertexMat), 'head');
+      }
       const group = new THREE.Group();
       group.add(v.rig.root);
       if (a.kind === 'player') {
@@ -1044,10 +1054,10 @@ export class WorldRenderer {
     v.poolAlive = alive;
   }
 
-  private animFor(a: Actor): AnimState {
+  private animFor(a: Actor, speed = Math.hypot(a.vx, a.vz)): AnimState {
     if (a.hp <= 0 && (a.kind === 'player' || a.kind === 'foe')) return 'dead';
     if (a.action) return ACTION_ANIM[a.action];
-    const speed = Math.hypot(a.vx, a.vz);
+    if (a.blocking) return 'block';
     if (a.kind === 'player') {
       if (a.sittingOn) return 'sit';
       if (a.y > 0.05) return a.vy > 0 ? 'jump' : 'fall';
@@ -1232,37 +1242,30 @@ export class WorldRenderer {
       }
 
       // Characters
-      const speed = Math.hypot(a.vx, a.vz);
-      v.yaw += angleDelta(v.yaw, a.facing) * Math.min(1, dt * 14);
+      const motion = v.motion?.update(a, this.world.elapsed, v.rig?.root.scale.y ?? 1);
+      const speed = motion?.speed ?? Math.hypot(a.vx, a.vz);
+      v.yaw = a.facing;
       v.obj.position.set(a.x, a.y, a.z);
       v.obj.rotation.y = v.yaw;
-      v.phase += speed * dt * 2.3;
-      if (v.shot && !v.isStatic) {
-        const vis = a.shotAt !== undefined && this.world.elapsed - a.shotAt < 0.18;
-        v.shot.visible = vis;
-        if (vis) {
-          const pos = v.shot.geometry.attributes.position as THREE.BufferAttribute;
-          pos.setXYZ(1, (a.shotX ?? a.x) - a.x, 1.2, (a.shotZ ?? a.z) - a.z);
-          pos.needsUpdate = true;
-        }
-      }
+      v.phase = motion ? motion.phase : v.phase + speed * dt * 2.3;
+      if (motion?.reset) v.resetRig = true;
       if (v.rig) {
-        const state = this.animFor(a);
+        const state = this.animFor(a, speed);
         const dist2 = dx * dx + dz * dz;
-        let lookYaw = 0;
-        if (a.lookAt && state !== 'sleep') {
-          const target = this.world.byId(a.lookAt);
-          if (target) {
-            const rel = angleDelta(v.yaw, Math.atan2(target.x - a.x, target.z - a.z));
-            lookYaw = Math.max(-1, Math.min(1, rel)) * 0.8;
-          }
+        if (visibleActors.has(a.id) || dist2 < 3600 || (frame + a.variant) % 3 === 0) {
+          const intent = this.world.animationIntent(a);
+          const ground = this.world.characterGroundHeight(a.x, a.z, spaceOf(a));
+          const elapsed = Math.max(0, this.world.elapsed - (v.animationTime ?? this.world.elapsed));
+          animateRig(v.rig, state, this.world.elapsed + a.variant * 1.7, elapsed, {
+            phase: v.phase, actionT: a.action ? a.actionT ?? 0 : 0, speed,
+            moveYaw: angleDelta(v.yaw, motion?.heading ?? v.yaw), reset: v.resetRig || elapsed > 0.75,
+            gazeTarget: intent.gazeTarget, aimTarget: intent.aimTarget, aimWeight: intent.aimWeight,
+            grounded: ground !== null && Math.abs(a.y - ground) < 0.08 && Math.abs(a.vy) < 0.4,
+            groundHeight: (x, z) => this.world.characterGroundHeight(x, z, spaceOf(a)),
+          });
+          v.animationTime = this.world.elapsed;
+          v.resetRig = false;
         }
-        const ground = this.world.characterGroundHeight(a.x, a.z, spaceOf(a));
-        if (visibleActors.has(a.id) || dist2 < 3600 || (frame + a.variant) % 3 === 0) animateRig(v.rig, state, t + a.variant * 1.7, dt, {
-          phase: v.phase, actionT: a.action ? a.actionT ?? 0 : 0, speed, lookYaw,
-          grounded: ground !== null && Math.abs(a.y - ground) < 0.08 && Math.abs(a.vy) < 0.4,
-          groundHeight: (x, z) => this.world.characterGroundHeight(x, z, spaceOf(a)),
-        });
       } else if (v.body) {
         const state = this.animFor(a);
         if (a.foeKind === 'slime') {
@@ -1273,6 +1276,21 @@ export class WorldRenderer {
         } else {
           v.body.position.y = Math.sin(t * 2.4 + a.variant) * 0.15;
           v.body.rotation.y = t * 1.5;
+        }
+      }
+      if (v.shot && !v.isStatic) {
+        v.shot.visible = a.shotAt !== undefined && this.world.elapsed - a.shotAt < 0.18;
+        if (v.shot.visible) {
+          v.obj.updateWorldMatrix(true, true);
+          const pos = v.shot.geometry.attributes.position as THREE.BufferAttribute;
+          if (v.rig) {
+            (v.rig.weapon?.tip ?? v.rig.bones.rHand).getWorldPosition(tmpP);
+            v.obj.worldToLocal(tmpP);
+            pos.setXYZ(0, tmpP.x, tmpP.y, tmpP.z);
+          }
+          v.obj.worldToLocal(tmpP.set(a.shotX ?? a.x, a.shotY ?? a.y + 1.2, a.shotZ ?? a.z));
+          pos.setXYZ(1, tmpP.x, tmpP.y, tmpP.z);
+          pos.needsUpdate = true;
         }
       }
     }
@@ -1547,6 +1565,9 @@ export class WorldRenderer {
     physicsTick: this.world.physicsInfo?.tick ?? 0, ragdolls: this.world.physicsInfo?.ragdolls ?? 0,
     choreography: choreographyStatus,
     animationRuntime: ozzStatus, ozzRigs: [...this.visuals.values()].filter((visual) => !!visual.rig?.ozz).length,
+    springBones: [...this.visuals.values()].reduce((sum, visual) => sum + (visual.rig?.springs.length ?? 0), 0),
+    trackingActors: [...this.visuals.values()].filter((visual) => (visual.rig?.targeting.lookWeight ?? 0) > 0.1).length,
+    aimingActors: [...this.visuals.values()].filter((visual) => (visual.rig?.targeting.aimWeight ?? 0) > 0.1).length,
     texturesReady: this.texturesReady, ktxTextures: this.compressedTextureCount, gpuCompressedTextures: this.gpuCompressedTextureCount,
     textureFallbacks: TEXTURE_NAMES.length - this.compressedTextureCount,
     terrainTiles: this.terrainLod?.tileCount ?? 0, terrainDraws: this.terrainLod?.drawCalls ?? 0,

@@ -207,7 +207,7 @@ export function nearestFoe(w: SandboxWorld, n: Actor, range: number): Actor | un
   for (const a of w.actors) {
     if (a.kind !== 'foe' || !a.alive || !sameSpace(a, n)) continue;
     const d = dist(a, n);
-    if (d < bd && (d < 4 || canSee(n, a, range, w.hour(), a.skills?.stealth ?? 0, !!a.sneaking))) { bd = d; best = a; }
+    if (d < bd && w.canObserve(n, a, range)) { bd = d; best = a; }
   }
   return best;
 }

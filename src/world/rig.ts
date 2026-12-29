@@ -2,8 +2,14 @@
 // procedural, blended behaviour state machine (locomotion, combat, work, rest and social poses).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sampleAttack, sampleRecoil } from './choreography';
+import { sampleAttack, sampleLocomotion, sampleRecoil } from './choreography';
 import { createOzzPose, ozzStatus, type OzzPose } from './ozz/runtime';
+import { TwoBoneIK, rotateBoneWorld } from './ik';
+import { SpringBone, type SpringSettings } from './springBones';
+import { RigTargeting, type WeaponSocket } from './rigTargeting';
+import { wrapAngle } from './locomotion';
+import { cyclePhase, STANCE_END } from './authoredGait';
+import type { Point3 } from './animationIntent';
 
 export type BoneName =
   | 'hips' | 'spine' | 'chest' | 'neck' | 'head'
@@ -27,6 +33,12 @@ export interface Rig {
   skeleton: THREE.Skeleton;
   mesh: THREE.SkinnedMesh;
   cape?: THREE.Bone;
+  weapon?: WeaponSocket;
+  springs: SpringBone[];
+  targeting: RigTargeting;
+  legIK: TwoBoneIK[];
+  restQuaternions: Float32Array;
+  evaluated: boolean;
   current: Float32Array;
   upperCurrent: Float32Array;
   upperWeight: number;
@@ -67,11 +79,21 @@ export function buildRig(s: RigStyle): Rig {
   const root = new THREE.Group();
   const scale = s.height ?? 1;
   root.scale.setScalar(scale);
-  const bone = (name: BoneName | 'cape', parent: THREE.Object3D, x: number, y: number, z: number) => {
+  const secondaryBones: THREE.Bone[] = [];
+  const springs: SpringBone[] = [];
+  const bone = (name: string, parent: THREE.Object3D, x: number, y: number, z: number) => {
     const node = new THREE.Bone();
     node.name = name;
     node.position.set(x, y, z);
     parent.add(node);
+    return node;
+  };
+  const spring = (name: string, parent: THREE.Object3D, position: [number, number, number], length: number,
+    settings: SpringSettings, angle = 0) => {
+    const node = bone(name, parent, ...position);
+    node.rotation.x = angle;
+    secondaryBones.push(node);
+    springs.push(new SpringBone(node, new THREE.Vector3(0, -length, 0), settings));
     return node;
   };
   const hips = bone('hips', root, 0, 0.95, 0);
@@ -111,7 +133,10 @@ export function buildRig(s: RigStyle): Rig {
     seg(head, '#7a7d7c', 0.27, 0.03, 0.27, 0, 0.21, 0);
   } else {
     seg(head, s.hair, 0.24, 0.08, 0.25, 0, 0.27, -0.01);
-    seg(head, s.hair, 0.24, 0.17, 0.06, 0, 0.17, -0.105);
+    const hair = spring('hair', head, [0, 0.25, -0.13], 0.11, { stiffness: 180, damping: 12, maxAngle: 0.35, backstop: true });
+    seg(hair, s.hair, 0.24, 0.11, 0.055, 0, -0.055, 0);
+    const hairTip = spring('hairTip', hair, [0, -0.11, 0], 0.09, { stiffness: 140, damping: 10, maxAngle: 0.45, backstop: true });
+    seg(hairTip, s.hair, 0.2, 0.09, 0.05, 0, -0.045, 0);
   }
   for (const [upper, fore, hand] of [[lUpperArm, lForearm, lHand], [rUpperArm, rForearm, rHand]]) {
     seg(upper, s.coat, 0.11 * b, 0.32, 0.12, 0, -0.15, 0);
@@ -129,17 +154,20 @@ export function buildRig(s: RigStyle): Rig {
 
   let cape: THREE.Bone | undefined;
   if (s.cape) {
-    cape = new THREE.Bone();
-    cape.name = 'cape';
-    cape.position.set(0, 0.28, -0.13);
-    chest.add(cape);
+    cape = spring('cape', chest, [0, 0.28, -0.15], 0.25, { stiffness: 130, damping: 9, maxAngle: 0.6, backstop: true }, 0.12);
     seg(cape, s.trim, 0.42, 0.06, 0.04, 0, 0, 0);
-    seg(cape, s.coat, 0.4, 0.74, 0.025, 0, -0.38, -0.01);
+    seg(cape, s.coat, 0.4, 0.25, 0.025, 0, -0.125, 0);
+    const middle = spring('capeMiddle', cape, [0, -0.25, 0], 0.25, { stiffness: 100, damping: 8, maxAngle: 0.7, backstop: true });
+    seg(middle, s.coat, 0.38, 0.25, 0.025, 0, -0.125, 0);
+    const tip = spring('capeTip', middle, [0, -0.25, 0], 0.25, { stiffness: 80, damping: 7, maxAngle: 0.8, backstop: true });
+    seg(tip, s.coat, 0.35, 0.25, 0.025, 0, -0.125, 0);
   }
 
+  let weapon: WeaponSocket | undefined;
   if (s.weapon && s.weapon !== 'none') {
     const w = new THREE.Group();
-    w.rotation.x = Math.PI / 2 + 0.25;
+    // A relaxed hand carries a blade down and a staff upright; IK uses this real grip axis.
+    w.rotation.x = s.weapon === 'staff' ? 0.12 : Math.PI - 0.35;
     w.position.set(0, -0.08, 0.02);
     rHand.add(w);
     if (s.weapon === 'sword' || s.weapon === 'blade') {
@@ -153,11 +181,24 @@ export function buildRig(s: RigStyle): Rig {
       seg(w, '#5c4632', 0.07, 0.5, 0.07, 0, 0.2, 0);
       seg(w, '#4a3a2a', 0.14, 0.24, 0.14, 0, 0.5, 0);
     }
+    const tip = new THREE.Object3D();
+    tip.name = 'weaponTip';
+    tip.position.y = s.weapon === 'staff' ? 1.2 : s.weapon === 'club' ? 0.62 : 0.83;
+    w.add(tip);
+    const offset = tip.position.clone().applyEuler(w.rotation).add(w.position);
+    weapon = { tip, length: offset.length(), axis: offset.normalize() };
+    const pendant = spring('weaponPendant', rHand, [0, -0.13, 0.02], 0.14, { stiffness: 130, damping: 9, maxAngle: 0.85 });
+    seg(pendant, s.trim, 0.025, 0.14, 0.025, 0, -0.07, 0);
+    seg(pendant, '#9b8050', 0.045, 0.035, 0.035, 0, -0.14, 0);
+  }
+  if (s.cape || weapon) {
+    const charm = spring('beltCharm', hips, [0.21 * b, -0.02, 0.13], 0.18, { stiffness: 160, damping: 12, maxAngle: 0.55 });
+    seg(charm, boots, 0.07, 0.16, 0.045, 0, -0.08, 0);
+    seg(charm, s.trim, 0.065, 0.04, 0.05, 0, -0.16, 0);
   }
 
   const bones = { hips, spine, chest, neck, head, lUpperArm, lForearm, lHand, rUpperArm, rForearm, rHand, lThigh, lShin, lFoot, rThigh, rShin, rFoot };
-  const skinBones = BONES.map((name) => bones[name]);
-  if (cape) skinBones.push(cape);
+  const skinBones = [...BONES.map((name) => bones[name]), ...secondaryBones];
   root.updateMatrixWorld(true);
   const inverseRoot = root.matrixWorld.clone().invert();
   const parts: THREE.BufferGeometry[] = [];
@@ -198,25 +239,35 @@ export function buildRig(s: RigStyle): Rig {
   const restPositions = new Float32Array(skinBones.flatMap((bone) => [bone.position.x, bone.position.y, bone.position.z]));
   const mask = new Float32Array(skinBones.length);
   for (const name of ['spine', 'chest', 'neck', 'head', 'lUpperArm', 'lForearm', 'lHand', 'rUpperArm', 'rForearm', 'rHand'] as BoneName[]) mask[BONES.indexOf(name)] = 1;
-  if (cape) mask[skinBones.length - 1] = 1;
   const rig: Rig = { root, bones, skeleton, mesh, cape, current: new Float32Array(BONES.length * 3),
+    weapon, springs, targeting: new RigTargeting(root, bones, weapon), evaluated: false,
+    legIK: [[lThigh, lShin, lFoot], [rThigh, rShin, rFoot]].map((chain) => new TwoBoneIK(chain)),
+    restQuaternions: new Float32Array(skinBones.flatMap((bone) => bone.quaternion.toArray())),
     upperCurrent: new Float32Array(BONES.length * 3), upperWeight: 0, ozzFailed: false, ozzMatricesActive: false, parents, restPositions,
     baseQuaternions: new Float32Array(skinBones.length * 4), upperQuaternions: new Float32Array(skinBones.length * 4),
     additiveQuaternions: new Float32Array(skinBones.length * 4), upperMask: mask,
     feet: [{ weight: 0, planted: false }, { weight: 0, planted: false }], hipsBase: 0.95, hipsY: 0 };
-  const originalUpdate = skeleton.update.bind(skeleton);
-  const local = new THREE.Matrix4(), world = new THREE.Matrix4(), skin = new THREE.Matrix4();
-  skeleton.update = () => {
-    const matrices = skeleton.boneMatrices;
-    if (!rig.ozz || !rig.ozzMatricesActive || !matrices) { originalUpdate(); return; }
-    for (let i = 0; i < skinBones.length; i++) {
-      local.fromArray(rig.ozz.matrices, i * 16);
-      world.multiplyMatrices(root.matrixWorld, local);
-      skin.multiplyMatrices(world, skeleton.boneInverses[i]).toArray(matrices, i * 16);
-    }
-    if (skeleton.boneTexture) skeleton.boneTexture.needsUpdate = true;
-  };
   return rig;
+}
+
+export function bindRigAccessory(rig: Rig, mesh: THREE.Mesh, anchor: BoneName, flexible = false) {
+  rig.root.add(mesh);
+  rig.root.updateWorldMatrix(true, true);
+  let parent = rig.bones[anchor];
+  if (flexible) {
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox!;
+    const pivot = box.getCenter(new THREE.Vector3());
+    pivot.y = box.max.y;
+    rig.root.localToWorld(pivot);
+    parent.worldToLocal(pivot);
+    const joint = new THREE.Bone();
+    joint.name = 'accessorySpring'; joint.position.copy(pivot); parent.add(joint);
+    rig.springs.push(new SpringBone(joint, new THREE.Vector3(0, -Math.max(0.12, box.max.y - box.min.y), 0),
+      { stiffness: 150, damping: 12, maxAngle: 0.35 }));
+    parent = joint;
+  }
+  parent.attach(mesh);
 }
 
 // --- pose evaluation ---------------------------------------------------------------------------
@@ -241,6 +292,8 @@ function gait(ph: number, leg: number, knee: number, arm: number, blend = 1) {
 export interface AnimContext {
   phase: number; actionT: number; speed: number; lookYaw?: number; grounded?: boolean;
   groundHeight?: (x: number, z: number) => number | null;
+  moveYaw?: number; reset?: boolean;
+  gazeTarget?: Point3; aimTarget?: Point3; aimWeight?: number;
 }
 
 function pose(state: AnimState, t: number, c: AnimContext): number {
@@ -254,13 +307,17 @@ function pose(state: AnimState, t: number, c: AnimContext): number {
       set('lForearm', -0.15); set('rForearm', -0.15);
       set('lThigh', 0, 0, 0.03); set('rThigh', 0, 0, -0.03);
       break;
-    case 'walk':
-      gait(c.phase, 0.55, 0.65, 0.42, clamp01(c.speed / 2.5)); set('chest', 0.03, target[IDX.chest + 1]); hy = -Math.abs(Math.sin(c.phase)) * 0.03 * clamp01(c.speed / 2.5);
+    case 'walk': case 'run': {
+      const run = clamp01((c.speed - 2.5) / 3), amount = clamp01(c.speed / 1.2), authored = sampleLocomotion(c.phase);
+      set('lUpperArm', authored.armSwing * (1 + run * 0.55) * amount, 0, 0.06);
+      set('rUpperArm', -authored.armSwing * (1 + run * 0.55) * amount, 0, -0.06);
+      set('lForearm', -0.25 - 0.55 * run); set('rForearm', -0.25 - 0.55 * run);
+      set('hips', 0, authored.twist * amount, authored.pelvisRoll * amount);
+      set('spine', (0.04 + run * 0.1) * amount, -authored.twist * 0.65 * amount);
+      set('chest', 0, -authored.twist * 0.35 * amount); set('head', -run * 0.08);
+      hy = authored.pelvisY * amount * (1 + run * 0.25);
       break;
-    case 'run':
-      gait(c.phase, 0.95, 1.2, 0.85, clamp01(c.speed / 6)); add('spine', 0.22); add('head', -0.14); set('lForearm', -1.2); set('rForearm', -1.2);
-      hy = -Math.abs(Math.sin(c.phase)) * 0.07 + 0.02;
-      break;
+    }
     case 'carry': case 'carryWalk':
       if (state === 'carryWalk') gait(c.phase, 0.42, 0.5, 0, clamp01(c.speed / 2.5));
       set('lUpperArm', -1.15, 0, -0.28); set('rUpperArm', -1.15, 0, 0.28);
@@ -389,10 +446,10 @@ const upperTarget = new Float32Array(BONES.length * 3);
 const motionEuler = new THREE.Euler();
 const baseQuaternion = new THREE.Quaternion(), upperQuaternion = new THREE.Quaternion(), additiveQuaternion = new THREE.Quaternion();
 const rootInverse = new THREE.Matrix4();
-const footWorld = new THREE.Vector3(), targetLocal = new THREE.Vector3();
-const ankleMatrix = new THREE.Matrix4(), ankleWorldMatrix = new THREE.Matrix4();
-const groundNormal = new THREE.Vector3(), footUp = new THREE.Vector3(), decomposedPosition = new THREE.Vector3(), decomposedScale = new THREE.Vector3();
-const ankleRotation = new THREE.Quaternion(), worldCorrection = new THREE.Quaternion(), localCorrection = new THREE.Quaternion(), weightedCorrection = new THREE.Quaternion();
+const finalMatrix = new THREE.Matrix4();
+const footTarget = new THREE.Vector3(), kneePole = new THREE.Vector3();
+const groundNormal = new THREE.Vector3(), footUp = new THREE.Vector3(), rootScale = new THREE.Vector3();
+const ankleRotation = new THREE.Quaternion(), worldCorrection = new THREE.Quaternion();
 
 function supportSlope(before: number | null, center: number, after: number | null) {
   if (before === null || after === null || !Number.isFinite(before) || !Number.isFinite(after) || !Number.isFinite(center)) return 0;
@@ -401,57 +458,64 @@ function supportSlope(before: number | null, center: number, after: number | nul
 }
 
 function applyFootIK(rig: Rig, state: AnimState, dt: number, context: AnimContext) {
-  const ozz = rig.ozz;
-  const allowed = !!ozz && !!context.groundHeight && !!context.grounded
-    && !['jump', 'fall', 'roll', 'sit', 'sleep', 'dead', 'pickup'].includes(state);
-  if (!allowed || !ozz || !context.groundHeight) {
+  if (context.grounded === false || ['jump', 'fall', 'roll', 'sit', 'sleep', 'dead', 'pickup'].includes(state)) {
     for (const foot of rig.feet) { foot.weight = 0; foot.planted = false; foot.anchor = undefined; }
     return;
   }
-  rig.root.updateWorldMatrix(true, false);
-  rootInverse.copy(rig.root.matrixWorld).invert();
-  const rootElements = rig.root.matrixWorld.elements;
-  const footHeight = 0.07 * Math.hypot(rootElements[4], rootElements[5], rootElements[6]);
-  const chains = [[11, 12, 13], [14, 15, 16]] as const;
-  for (const [side, [hip, knee, ankle]] of chains.entries()) {
-    const plant = rig.feet[side];
-    footWorld.fromArray(ozz.matrices, ankle * 16 + 12).applyMatrix4(rig.root.matrixWorld);
-    const height = context.groundHeight(footWorld.x, footWorld.z);
-    const stance = height !== null && Number.isFinite(height)
-      && (context.speed < 0.25 || Math.sin(context.phase + side * Math.PI) > 0)
-      && footWorld.y - height < 0.4;
-    if (stance && height !== null) {
-      if (!plant.planted || !plant.anchor || Math.hypot(plant.anchor.x - footWorld.x, plant.anchor.z - footWorld.z) > 0.7) {
-        plant.anchor = new THREE.Vector3(footWorld.x, height + footHeight, footWorld.z);
-      }
-      plant.planted = true;
-    } else plant.planted = false;
-    const targetWeight = plant.planted ? 1 : 0;
-    plant.weight += (targetWeight - plant.weight) * (1 - Math.exp(-Math.max(0, dt) * 14));
-    if (plant.anchor && plant.weight > 0.01) {
-      const anchorHeight = context.groundHeight(plant.anchor.x, plant.anchor.z);
-      if (anchorHeight !== null && Number.isFinite(anchorHeight)) plant.anchor.y = anchorHeight + footHeight;
-      targetLocal.copy(plant.anchor).applyMatrix4(rootInverse);
-      if (ozz.solveLeg(hip, knee, ankle, targetLocal, plant.weight)) {
-        const x = plant.anchor.x, z = plant.anchor.z, epsilon = 0.12;
-        const left = context.groundHeight(x - epsilon, z), right = context.groundHeight(x + epsilon, z);
-        const back = context.groundHeight(x, z - epsilon), front = context.groundHeight(x, z + epsilon);
-        const center = anchorHeight !== null && Number.isFinite(anchorHeight) ? anchorHeight : plant.anchor.y - footHeight;
-        groundNormal.set(supportSlope(left, center, right), epsilon * 2, supportSlope(back, center, front)).normalize();
-        ankleMatrix.fromArray(ozz.matrices, ankle * 16);
-        ankleWorldMatrix.multiplyMatrices(rig.root.matrixWorld, ankleMatrix).decompose(decomposedPosition, ankleRotation, decomposedScale);
-        footUp.set(0, 1, 0).applyQuaternion(ankleRotation);
-        worldCorrection.setFromUnitVectors(footUp, groundNormal);
-        localCorrection.copy(ankleRotation).invert().multiply(worldCorrection).multiply(ankleRotation);
-        weightedCorrection.identity().slerp(localCorrection, plant.weight);
-        ozz.rotateJoint(ankle, weightedCorrection);
-      }
-    } else if (!plant.planted) plant.anchor = undefined;
+  rig.root.getWorldScale(rootScale);
+  const scale = Math.max(0.2, rootScale.y), footHeight = 0.07 * scale;
+  const groundHeight = context.groundHeight ?? (() => rig.root.matrixWorld.elements[13]);
+  const moving = context.speed > 0.15 && (['walk', 'run', 'sneak', 'carryWalk', 'hurt', 'block', 'windup', 'strike'].includes(state) || state.startsWith('attack'));
+  const gaitPose = sampleLocomotion(context.phase);
+  const amount = clamp01(context.speed / 1.2), run = clamp01((context.speed - 2.5) / 3);
+  const stride = (0.32 + run * 0.09) * amount * (state === 'sneak' ? 0.65 : 1);
+  const direction = wrapAngle(context.moveYaw ?? 0);
+  for (const [side, chain] of rig.legIK.entries()) {
+    const plant = rig.feet[side], ankle = chain.bones[2];
+    const phase = cyclePhase(context.phase + side * Math.PI);
+    const forward = side === 0 ? gaitPose.leftForward : gaitPose.rightForward;
+    const lift = moving ? (side === 0 ? gaitPose.leftLift : gaitPose.rightLift) * amount * (1 + run * 0.5) : 0;
+    const footPitch = moving ? (side === 0 ? gaitPose.leftPitch : gaitPose.rightPitch) : 0;
+    const hipX = chain.bones[0].position.x;
+    let x = hipX + (moving ? Math.sin(direction) * forward * stride : 0);
+    if (Math.abs(Math.sin(direction)) > 0.65) x = side === 0 ? Math.max(0.055, x) : Math.min(-0.055, x);
+    footTarget.set(x, 0.07, moving ? Math.cos(direction) * forward * stride : 0).applyMatrix4(rig.root.matrixWorld);
+    const height = groundHeight(footTarget.x, footTarget.z);
+    if (height === null || !Number.isFinite(height)) { plant.anchor = undefined; plant.planted = false; plant.weight = 0; continue; }
+    footTarget.y = height + footHeight + lift * scale;
+    const stance = !moving || phase < STANCE_END;
+    if (!stance) {
+      // Toe-off releases contact immediately, never dragging a planted foot into swing.
+      plant.anchor = undefined; plant.weight = 0; plant.planted = false;
+    } else {
+      const envelope = moving ? Math.min(1, phase / 0.07, (STANCE_END - phase) / 0.09) : 1;
+      if (!plant.planted || !plant.anchor || !moving || plant.anchor.distanceTo(footTarget) > 0.22 * scale || dt > 0.16) plant.anchor = footTarget.clone();
+      plant.planted = true; plant.weight = clamp01(envelope);
+      footTarget.x += (plant.anchor.x - footTarget.x) * plant.weight * 0.65;
+      footTarget.z += (plant.anchor.z - footTarget.z) * plant.weight * 0.65;
+    }
+    kneePole.set(hipX, 0.55, 0.8).applyMatrix4(rig.root.matrixWorld); chain.solve(footTarget, 1, kneePole);
+    const epsilon = 0.12;
+    groundNormal.set(supportSlope(groundHeight(footTarget.x - epsilon, footTarget.z), height, groundHeight(footTarget.x + epsilon, footTarget.z)),
+      epsilon * 2, supportSlope(groundHeight(footTarget.x, footTarget.z - epsilon), height, groundHeight(footTarget.x, footTarget.z + epsilon))).normalize();
+    ankle.getWorldQuaternion(ankleRotation); footUp.set(0, 1, 0).applyQuaternion(ankleRotation);
+    worldCorrection.setFromUnitVectors(footUp, groundNormal); rotateBoneWorld(ankle, worldCorrection);
+    ankle.rotateX(footPitch * amount); ankle.updateWorldMatrix(false, true);
   }
 }
 
-/** Blend locomotion, masked actions and additive motion, then solve grounded feet. */
-export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, c: AnimContext) {
+/** Animation -> foot contact -> gaze/weapon IK -> springs -> one authoritative bone hierarchy. */
+export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, context: AnimContext) {
+  if (context.reset) {
+    for (const foot of rig.feet) { foot.weight = 0; foot.planted = false; foot.anchor = undefined; }
+    rig.targeting.reset();
+    for (const spring of rig.springs) spring.reset();
+  }
+  if ((!Number.isFinite(dt) || dt <= 0) && rig.evaluated && !context.reset
+    && !(ozzStatus === 'ready' && !rig.ozz && !rig.ozzFailed)) return;
+  dt = Math.max(0, Math.min(0.25, Number.isFinite(dt) ? dt : 0));
+  rig.evaluated = true;
+  const c = { ...context, speed: context.speed / Math.max(0.2, rig.root.scale.y) };
   let hy = pose(state, t, c);
   upperTarget.set(target);
   const upperAction = state.startsWith('attack') || state === 'block' || state === 'windup' || state === 'strike';
@@ -459,7 +523,7 @@ export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, c:
   if (moving) hy = pose(c.speed > 3 ? 'run' : 'walk', t, c);
   const layered = moving && upperAction;
   if (!layered) upperTarget.set(target);
-  const headYaw = Math.max(-1, Math.min(1, c.lookYaw ?? 0));
+  const headYaw = c.gazeTarget ? 0 : Math.max(-1, Math.min(1, c.lookYaw ?? 0));
   target[IDX.head + 1] += headYaw;
   upperTarget[IDX.head + 1] += headYaw;
   const snappy = state === 'roll' || state.startsWith('attack') || state === 'strike' || state === 'throw';
@@ -475,10 +539,13 @@ export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, c:
   const count = rig.parents.length;
   for (let i = 0; i < count; i++) {
     const at = i * 3;
-    const cape = i >= BONES.length;
-    const capeAngle = 0.12 + Math.min(1.1, c.speed * 0.14) + Math.sin(t * 3.1) * 0.04;
-    baseQuaternion.setFromEuler(motionEuler.set(cape ? capeAngle : rig.current[at], cape ? 0 : rig.current[at + 1], cape ? 0 : rig.current[at + 2]));
-    upperQuaternion.setFromEuler(motionEuler.set(cape ? capeAngle : rig.upperCurrent[at], cape ? 0 : rig.upperCurrent[at + 1], cape ? 0 : rig.upperCurrent[at + 2]));
+    if (i >= BONES.length) {
+      baseQuaternion.fromArray(rig.restQuaternions, i * 4);
+      upperQuaternion.copy(baseQuaternion);
+    } else {
+      baseQuaternion.setFromEuler(motionEuler.set(rig.current[at], rig.current[at + 1], rig.current[at + 2]));
+      upperQuaternion.setFromEuler(motionEuler.set(rig.upperCurrent[at], rig.upperCurrent[at + 1], rig.upperCurrent[at + 2]));
+    }
     const additiveX = i === 2 ? breathe - recoil * 0.28 : i === 4 ? -recoil * 0.16 : 0;
     const additiveZ = i === 5 ? recoil * 0.12 : i === 8 ? -recoil * 0.12 : 0;
     additiveQuaternion.setFromEuler(motionEuler.set(additiveX, 0, additiveZ));
@@ -493,7 +560,6 @@ export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, c:
   const blended = rig.ozz?.blend(rig.baseQuaternions, rig.upperQuaternions, rig.additiveQuaternions,
     rig.upperMask, rig.upperWeight, 1, rig.hipsY) ?? false;
   if (blended && rig.ozz) {
-    applyFootIK(rig, state, dt, c);
     for (let i = 0; i < count; i++) rig.skeleton.bones[i].quaternion.fromArray(rig.ozz.quaternions, i * 4);
     rig.ozzMatricesActive = true;
   } else {
@@ -506,6 +572,30 @@ export function animateRig(rig: Rig, state: AnimState, t: number, dt: number, c:
     }
   }
   rig.bones.hips.position.y = rig.hipsBase + rig.hipsY;
+  for (const spring of rig.springs) spring.restorePose();
+  rig.root.updateWorldMatrix(true, true);
+  applyFootIK(rig, state, dt, c);
+  const tracking = !['dead', 'sleep', 'roll', 'captured'].includes(state);
+  const aiming = tracking && !['carry', 'carryWalk', 'block', 'gather', 'pickup'].includes(state);
+  rig.targeting.update(dt, tracking ? c.gazeTarget : undefined, aiming ? c.aimTarget : undefined, c.aimWeight ?? 0);
+  for (const spring of rig.springs) {
+    if (state !== 'dead' && state !== 'sleep') spring.update(dt, !!c.reset);
+    else spring.reset();
+  }
+  rig.root.updateWorldMatrix(true, true);
+  // Keep native diagnostics consistent with the final pose; GPU skinning uses these same bones.
+  if (rig.ozz && blended) {
+    rootInverse.copy(rig.root.matrixWorld).invert();
+    for (let i = 0; i < count; i++) {
+      const bone = rig.skeleton.bones[i];
+      bone.quaternion.toArray(rig.ozz.quaternions, i * 4);
+      finalMatrix.multiplyMatrices(rootInverse, bone.matrixWorld).toArray(rig.ozz.matrices, i * 16);
+    }
+  }
 }
 
-export function disposeRig(rig: Rig) { rig.ozz?.dispose(); rig.ozz = undefined; rig.ozzMatricesActive = false; }
+export function disposeRig(rig: Rig) {
+  rig.ozz?.dispose(); rig.ozz = undefined; rig.ozzMatricesActive = false;
+  rig.skeleton.dispose();
+  for (const spring of rig.springs) spring.reset();
+}

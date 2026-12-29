@@ -1,5 +1,6 @@
 import { getProject, types, val, type IProject } from '@theatre/core';
 import projectState from './choreography.json';
+import { authoredGait, cyclePhase, type GaitPose } from './authoredGait';
 
 export type AttackName = 'attack1' | 'attack2' | 'attack3';
 const PROJECT_ID = 'Preserve Choreography';
@@ -20,7 +21,14 @@ function createAttack(project: IProject, attack: AttackName) {
     shakeScale: types.number(defaults.shakeScale, { range: [0, 0.5] }),
   }, { reconfigure: true });
   const motion = sheet.object('Motion', { windup: 0, strike: 0, effect: 0, shake: 0 }, { reconfigure: true });
-  return { sheet, timing, motion };
+  const events = sheet.object('Events', { event: types.string('') }, { reconfigure: true });
+  return { sheet, timing, motion, events };
+}
+
+function createLocomotion(project: IProject) {
+  const sheet = project.sheet('Locomotion');
+  const gait = sheet.object('Gait', { ...authoredGait(0) }, { reconfigure: true });
+  return { sheet, gait };
 }
 
 function createCinematic(project: IProject) {
@@ -36,7 +44,7 @@ function createRecoil(project: IProject) {
 }
 
 let runtime: { attacks: Record<AttackName, ReturnType<typeof createAttack>>; cinematic: ReturnType<typeof createCinematic>;
-  recoil: ReturnType<typeof createRecoil> } | undefined;
+  recoil: ReturnType<typeof createRecoil>; locomotion: ReturnType<typeof createLocomotion> } | undefined;
 let pending: Promise<boolean> | undefined;
 export let choreographyStatus: 'idle' | 'loading' | 'ready' | 'fallback' = 'idle';
 
@@ -44,16 +52,20 @@ export function initializeChoreography() {
   if (pending) return pending;
   choreographyStatus = 'loading';
   pending = (async () => {
-    if (import.meta.env?.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('theatre')) {
+    const editor = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('theatre');
+    // Single-file builds evaluate the Studio bundle eagerly; hydrate it hidden for normal play.
+    if (typeof window !== 'undefined' && (editor || import.meta.env?.PROD)) {
       const studio = (await import('@theatre/studio')).default;
-      studio.initialize();
+      studio.initialize({ usePersistentStorage: editor });
+      if (!editor) studio.ui.hide();
     }
     const project = getProject(PROJECT_ID, { state: projectState });
     const attacks = { attack1: createAttack(project, 'attack1'), attack2: createAttack(project, 'attack2'), attack3: createAttack(project, 'attack3') };
     const cinematic = createCinematic(project);
     const recoil = createRecoil(project);
+    const locomotion = createLocomotion(project);
     await project.ready;
-    runtime = { attacks, cinematic, recoil };
+    runtime = { attacks, cinematic, recoil, locomotion };
     choreographyStatus = 'ready';
     return true;
   })().catch((error: unknown) => {
@@ -81,6 +93,28 @@ export function sampleAttack(attack: AttackName, elapsed: number) {
   return timeline.motion.value;
 }
 
+export function sampleLocomotion(phase: number): GaitPose {
+  if (!runtime) return authoredGait(phase);
+  const { sheet, gait } = runtime.locomotion;
+  if (!sheet.sequence.__experimental_getKeyframes(gait.props.leftForward).length) return authoredGait(phase);
+  sheet.sequence.position = cyclePhase(phase) * val(sheet.sequence.pointer.length);
+  return gait.value;
+}
+
+export function attackEventsBetween(attack: AttackName, from: number, to: number, duration = attackTiming(attack).duration) {
+  if (to <= from || !Number.isFinite(to)) return [];
+  const timeline = runtime?.attacks[attack];
+  const saved = projectState.sheetsById[SHEETS[attack] as 'Attack One'];
+  const length = timeline ? val(timeline.sheet.sequence.pointer.length) : saved.sequence.length;
+  const authored = (saved.sequence.tracksByObject as unknown as { Events?: { trackData: { event: { keyframes: { id: string; position: number; value: unknown }[] } } } }).Events?.trackData.event.keyframes ?? [];
+  const live = timeline?.sheet.sequence.__experimental_getKeyframes(timeline.events.props.event);
+  const frames = live?.length ? live : authored;
+  return frames.filter((key) => typeof key.value === 'string' && key.value.length > 0)
+    .map((key) => ({ id: key.id, name: String(key.value), time: key.position / Math.max(0.001, length) * duration }))
+    .filter((event) => event.time > from + 1e-8 && event.time <= to + 1e-8)
+    .sort((a, b) => a.time - b.time);
+}
+
 export function sampleCinematic(progress: number) {
   if (!runtime) return { x: 14, y: 16, z: 18, targetY: 2, weight: Math.sin(clamp(progress, 0, 1) * Math.PI), shake: 0 };
   const { sheet, camera } = runtime.cinematic;
@@ -96,7 +130,7 @@ export function sampleRecoil(elapsed: number) {
 }
 
 export async function exportChoreographyState() {
-  if (!import.meta.env?.DEV || typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('theatre')) {
+  if (typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('theatre')) {
     throw new Error('Open the Theatre editor before exporting.');
   }
   await initializeChoreography();

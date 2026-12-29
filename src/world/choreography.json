@@ -273,6 +273,71 @@
               "[\"effect\"]": "effect",
               "[\"shake\"]": "shake"
             }
+          },
+          "Events": {
+            "trackData": {
+              "event": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Events:[\"event\"]",
+                "keyframes": [
+                  {
+                    "id": "event-0",
+                    "position": 0,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": ""
+                  },
+                  {
+                    "id": "event-1",
+                    "position": 0.144,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "swing"
+                  },
+                  {
+                    "id": "event-2",
+                    "position": 0.2,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "impact"
+                  },
+                  {
+                    "id": "event-3",
+                    "position": 0.47040000000000004,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "recovery"
+                  }
+                ]
+              }
+            },
+            "trackIdByPropPath": {
+              "[\"event\"]": "event"
+            }
           }
         }
       }
@@ -545,6 +610,71 @@
               "[\"strike\"]": "strike",
               "[\"effect\"]": "effect",
               "[\"shake\"]": "shake"
+            }
+          },
+          "Events": {
+            "trackData": {
+              "event": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Events:[\"event\"]",
+                "keyframes": [
+                  {
+                    "id": "event-0",
+                    "position": 0,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": ""
+                  },
+                  {
+                    "id": "event-1",
+                    "position": 0.144,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "swing"
+                  },
+                  {
+                    "id": "event-2",
+                    "position": 0.2,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "impact"
+                  },
+                  {
+                    "id": "event-3",
+                    "position": 0.47040000000000004,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "recovery"
+                  }
+                ]
+              }
+            },
+            "trackIdByPropPath": {
+              "[\"event\"]": "event"
             }
           }
         }
@@ -819,11 +949,79 @@
               "[\"effect\"]": "effect",
               "[\"shake\"]": "shake"
             }
+          },
+          "Events": {
+            "trackData": {
+              "event": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Events:[\"event\"]",
+                "keyframes": [
+                  {
+                    "id": "event-0",
+                    "position": 0,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": ""
+                  },
+                  {
+                    "id": "event-1",
+                    "position": 0.288,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "swing"
+                  },
+                  {
+                    "id": "event-2",
+                    "position": 0.4,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "impact"
+                  },
+                  {
+                    "id": "event-3",
+                    "position": 0.7056,
+                    "connectedRight": false,
+                    "handles": [
+                      0.5,
+                      1,
+                      0.5,
+                      0
+                    ],
+                    "type": "bezier",
+                    "value": "recovery"
+                  }
+                ]
+              }
+            },
+            "trackIdByPropPath": {
+              "[\"event\"]": "event"
+            }
           }
         }
       }
     },
     "Recoil": {
+      "staticOverrides": {
+        "byObject": {}
+      },
       "sequence": {
         "subUnitsPerUnit": 60,
         "length": 0.3,
@@ -1134,6 +1332,978 @@
               "[\"z\"]": "z",
               "[\"weight\"]": "weight",
               "[\"shake\"]": "shake"
+            }
+          }
+        }
+      }
+    },
+    "Locomotion": {
+      "staticOverrides": {
+        "byObject": {}
+      },
+      "sequence": {
+        "subUnitsPerUnit": 60,
+        "length": 1,
+        "type": "PositionalSequence",
+        "tracksByObject": {
+          "Gait": {
+            "trackData": {
+              "pelvisY": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"pelvisY\"]",
+                "keyframes": [
+                  {
+                    "id": "pelvisY-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.065
+                  },
+                  {
+                    "id": "pelvisY-1",
+                    "position": 0.25,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.015
+                  },
+                  {
+                    "id": "pelvisY-2",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.065
+                  },
+                  {
+                    "id": "pelvisY-3",
+                    "position": 0.75,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.015
+                  },
+                  {
+                    "id": "pelvisY-4",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.065
+                  }
+                ]
+              },
+              "pelvisRoll": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"pelvisRoll\"]",
+                "keyframes": [
+                  {
+                    "id": "pelvisRoll-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "pelvisRoll-1",
+                    "position": 0.25,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.025
+                  },
+                  {
+                    "id": "pelvisRoll-2",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "pelvisRoll-3",
+                    "position": 0.75,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.025
+                  },
+                  {
+                    "id": "pelvisRoll-4",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  }
+                ]
+              },
+              "twist": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"twist\"]",
+                "keyframes": [
+                  {
+                    "id": "twist-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.035
+                  },
+                  {
+                    "id": "twist-1",
+                    "position": 0.25,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "twist-2",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.035
+                  },
+                  {
+                    "id": "twist-3",
+                    "position": 0.75,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "twist-4",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.035
+                  }
+                ]
+              },
+              "armSwing": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"armSwing\"]",
+                "keyframes": [
+                  {
+                    "id": "armSwing-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.32
+                  },
+                  {
+                    "id": "armSwing-1",
+                    "position": 0.25,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "armSwing-2",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.32
+                  },
+                  {
+                    "id": "armSwing-3",
+                    "position": 0.75,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "armSwing-4",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.32
+                  }
+                ]
+              },
+              "leftForward": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"leftForward\"]",
+                "keyframes": [
+                  {
+                    "id": "leftForward-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 1
+                  },
+                  {
+                    "id": "leftForward-1",
+                    "position": 0.14,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.5
+                  },
+                  {
+                    "id": "leftForward-2",
+                    "position": 0.28,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftForward-3",
+                    "position": 0.42,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.5
+                  },
+                  {
+                    "id": "leftForward-4",
+                    "position": 0.56,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -1
+                  },
+                  {
+                    "id": "leftForward-5",
+                    "position": 0.67,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.7
+                  },
+                  {
+                    "id": "leftForward-6",
+                    "position": 0.78,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftForward-7",
+                    "position": 0.91,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.85
+                  },
+                  {
+                    "id": "leftForward-8",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 1
+                  }
+                ]
+              },
+              "rightForward": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"rightForward\"]",
+                "keyframes": [
+                  {
+                    "id": "rightForward-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.7857142857142856
+                  },
+                  {
+                    "id": "rightForward-1",
+                    "position": 0.06000000000000005,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -1
+                  },
+                  {
+                    "id": "rightForward-2",
+                    "position": 0.16999999999999993,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.7000000000000003
+                  },
+                  {
+                    "id": "rightForward-3",
+                    "position": 0.28,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightForward-4",
+                    "position": 0.41000000000000014,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.8500000000000002
+                  },
+                  {
+                    "id": "rightForward-5",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 1
+                  },
+                  {
+                    "id": "rightForward-6",
+                    "position": 0.64,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.4999999999999996
+                  },
+                  {
+                    "id": "rightForward-7",
+                    "position": 0.78,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightForward-8",
+                    "position": 0.9199999999999999,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.4999999999999998
+                  },
+                  {
+                    "id": "rightForward-9",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.7857142857142856
+                  }
+                ]
+              },
+              "leftLift": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"leftLift\"]",
+                "keyframes": [
+                  {
+                    "id": "leftLift-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftLift-1",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftLift-2",
+                    "position": 0.56,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.015
+                  },
+                  {
+                    "id": "leftLift-3",
+                    "position": 0.67,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.11
+                  },
+                  {
+                    "id": "leftLift-4",
+                    "position": 0.78,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.14
+                  },
+                  {
+                    "id": "leftLift-5",
+                    "position": 0.91,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.06
+                  },
+                  {
+                    "id": "leftLift-6",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  }
+                ]
+              },
+              "rightLift": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"rightLift\"]",
+                "keyframes": [
+                  {
+                    "id": "rightLift-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightLift-1",
+                    "position": 0.06000000000000005,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.015
+                  },
+                  {
+                    "id": "rightLift-2",
+                    "position": 0.16999999999999993,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.1099999999999999
+                  },
+                  {
+                    "id": "rightLift-3",
+                    "position": 0.28,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.14
+                  },
+                  {
+                    "id": "rightLift-4",
+                    "position": 0.41000000000000014,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.05999999999999992
+                  },
+                  {
+                    "id": "rightLift-5",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightLift-6",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  }
+                ]
+              },
+              "leftPitch": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"leftPitch\"]",
+                "keyframes": [
+                  {
+                    "id": "leftPitch-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.12
+                  },
+                  {
+                    "id": "leftPitch-1",
+                    "position": 0.1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftPitch-2",
+                    "position": 0.42,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "leftPitch-3",
+                    "position": 0.56,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.25
+                  },
+                  {
+                    "id": "leftPitch-4",
+                    "position": 0.7,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.05
+                  },
+                  {
+                    "id": "leftPitch-5",
+                    "position": 0.9,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.1
+                  },
+                  {
+                    "id": "leftPitch-6",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.12
+                  }
+                ]
+              },
+              "rightPitch": {
+                "type": "BasicKeyframedTrack",
+                "__debugName": "Gait:[\"rightPitch\"]",
+                "keyframes": [
+                  {
+                    "id": "rightPitch-0",
+                    "position": 0,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.14285714285714282
+                  },
+                  {
+                    "id": "rightPitch-1",
+                    "position": 0.06000000000000005,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.25
+                  },
+                  {
+                    "id": "rightPitch-2",
+                    "position": 0.19999999999999996,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.04999999999999999
+                  },
+                  {
+                    "id": "rightPitch-3",
+                    "position": 0.3999999999999999,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.09999999999999994
+                  },
+                  {
+                    "id": "rightPitch-4",
+                    "position": 0.5,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": -0.12
+                  },
+                  {
+                    "id": "rightPitch-5",
+                    "position": 0.6,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightPitch-6",
+                    "position": 0.9199999999999999,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0
+                  },
+                  {
+                    "id": "rightPitch-7",
+                    "position": 1,
+                    "connectedRight": true,
+                    "handles": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.6666666666666666,
+                      0.6666666666666666
+                    ],
+                    "type": "bezier",
+                    "value": 0.14285714285714282
+                  }
+                ]
+              }
+            },
+            "trackIdByPropPath": {
+              "[\"pelvisY\"]": "pelvisY",
+              "[\"pelvisRoll\"]": "pelvisRoll",
+              "[\"twist\"]": "twist",
+              "[\"armSwing\"]": "armSwing",
+              "[\"leftForward\"]": "leftForward",
+              "[\"rightForward\"]": "rightForward",
+              "[\"leftLift\"]": "leftLift",
+              "[\"rightLift\"]": "rightLift",
+              "[\"leftPitch\"]": "leftPitch",
+              "[\"rightPitch\"]": "rightPitch"
             }
           }
         }

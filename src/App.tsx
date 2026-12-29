@@ -81,7 +81,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('theatre')) void initializeChoreography();
+    if (import.meta.env.PROD || new URLSearchParams(window.location.search).has('theatre')) void initializeChoreography();
   }, []);
 
   // ---------------------------------------------------------------- renderer & loop
@@ -232,6 +232,7 @@ export default function App() {
       if (modeRef.current === 'play' && !menuRef.current && !worldRef.current.dialogue) setMenuNow('system');
     };
     const onMove = (e: MouseEvent) => {
+      if (e.composedPath().some((node) => node instanceof HTMLElement && node.id === 'theatrejs-studio-root')) return;
       if (document.pointerLockElement === canvas) rendererRef.current?.orbit(e.movementX, e.movementY);
       else if (e.buttons & 2 && modeRef.current === 'play') rendererRef.current?.orbit(e.movementX, e.movementY);
     };
@@ -242,6 +243,10 @@ export default function App() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (e.composedPath().some((node) => node instanceof HTMLElement
+        && (node.id === 'theatrejs-studio-root' || node.matches('input, textarea, select, [contenteditable="true"]')))) {
+        keys.current.clear(); return;
+      }
       const key = e.key.toLowerCase();
       if (key === 'tab' || key === ' ' || key.startsWith('arrow')) e.preventDefault();
       if (mode === 'intro') { skipIntro(); return; }
@@ -762,9 +767,12 @@ function SystemPage({ world, onQuit, onSave, muted, onToggleSound, setTab, fps, 
         <section>
           <h4>Engine</h4>
           <p className="stats">{(() => { const s = world.stats(); const r = rendererRef.current?.info(); const cells = world.currentSpace === EXTERIOR_SPACE ? `${world.streamer.loadedCells.size} active / ${r?.bufferedCells ?? 0} buffered` : world.interiorName(); return `${fps.current} fps · ${r?.calls ?? 0} draw calls · ${r?.precombinedRefs ?? 0} precombined · ${r?.terrainDraws ?? 0} terrain draws · ${cells} · ${r?.worker ? 'background stream' : 'fallback stream'} · ${r?.navigation === 'ready' ? 'Recast navigation' : 'navigation fallback'} · ${r?.crowdAgents ?? 0} crowd agents · ${r?.bvhInstances ?? 0} BVH bodies / ${r?.bvhGeometries ?? 0} BVH meshes · Rapier ${r?.physicsBackend ?? 'none'} · ozz ${r?.animationRuntime ?? 'idle'} (${r?.ozzRigs ?? 0} rigs) · Theatre ${r?.choreography ?? 'idle'} · ${r?.gpuCompressedTextures ?? 0} GPU-compressed textures · ${s.actors} actors · ${s.items} objects (${s.awake} moving) · ${s.colliders} colliders`; })()}</p>
+          <p className="animation-status">Authored gait, foot placement, target IK, and secondary motion are always active.</p>
+          <p className="ai-status">Yuka steering: {world.aiInfo.agents} agents / {world.aiInfo.formations} formation slots. Awareness: {world.aiInfo.visible} visible / {world.aiInfo.searching} searching.</p>
+          {world.aiInfo.boss && <p className="ai-status">Combat hierarchy: {world.aiInfo.boss.mode} / {world.aiInfo.boss.plan} / {world.aiInfo.boss.step}</p>}
           <div className="dev">
-            {import.meta.env.DEV && <button onClick={() => { const url = new URL(window.location.href); url.searchParams.set('theatre', '1'); window.open(url.href, '_blank', 'noopener'); }}>Open timeline editor</button>}
-            {import.meta.env.DEV && new URLSearchParams(window.location.search).has('theatre') && <button onClick={() => {
+            <button onClick={() => { const url = new URL(window.location.href); url.searchParams.set('theatre', '1'); window.open(url.href, '_blank', 'noopener'); }}>Open timeline editor</button>
+            {new URLSearchParams(window.location.search).has('theatre') && <button onClick={() => {
               void exportChoreographyState().then((state) => {
                 const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
                 const link = document.createElement('a'); link.href = url; link.download = 'choreography.json'; link.click();
